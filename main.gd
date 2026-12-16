@@ -566,10 +566,10 @@ var lasty = 285.0
 var boss = false
 var phase = 0
 var code = 0
-var level_names = ["Пробуждение","Заражение","Первый очаг"]
 
-var layouts = [[[175,248,112],[343,218,100]],[[166,230,92],[305,173,88],[443,225,75]],[[172,267,130],[361,254,123]],[[171,225,84],[279,166,96],[424,224,70]],[[154,252,95],[264,193,85],[378,140,96],[447,244,56]],[[187,189,90],[342,126,97],[430,228,70]],[[194,262,93],[320,155,102],[458,229,64]],[[171,182,89],[300,247,94],[404,138,88]],[[158,238,335],[269,130,94]],[[201,171,89],[373,174,90]],[[158,261,88],[287,142,91],[438,248,65]],[[179,211,79],[304,110,84],[433,216,72]],[[192,176,77],[380,244,80],[429,124,80]],[[170,258,65],[319,143,84],[442,203,62]],[[193,159,84],[382,166,92],[283,254,72]],[[178,251,90],[407,245,80],[318,120,68]],[[187,181,70],[400,144,74],[289,249,84]],[[182,246,66],[333,128,62],[455,240,54]],[[169,165,65],[375,243,68],[441,133,67]],[[167,245,80],[325,142,73],[463,228,56]],[[200,164,70],[415,166,64],[285,253,75]],[[174,248,81],[308,116,79],[445,241,65]],[[140,285,360],[155,193,94],[392,193,94]]]
-var hints = ["CELL-01, очнись. Иди вправо [D] и прыгай [Пробел].","Удерживай прыжок дольше, чтобы подняться выше.","Удар [ЛКМ / J] отбивает споры. Очисти комнату.","Золотая цель ослабла. [ПКМ / K] Поглотить и вернуть HP.","Собери молекулы. Каждые 8 дают единицу здоровья.","Открыт второй прыжок. Нажми пробел ещё раз в воздухе.","Синие споры летят по прямой. Перепрыгни их.","[Tab] Атлас клетки. Возвращайся той же клавишей.","Сигнал OMEGA пробился в ткани. Очисти переход."]
+
+
+
 var atlas = ["Костный мозг образует клетки крови из стволовых клеток.","Лейкоциты участвуют в защите организма от инфекций.","Фагоцитоз — захват и переваривание частиц клеткой.","АТФ переносит энергию для клеточных процессов.","Антиген — структура, которую распознаёт иммунная система.","Клетки памяти ускоряют повторный иммунный ответ.","CELL-01 и инфекция OMEGA вымышлены."]
 
 var run_seed = 0
@@ -607,9 +607,7 @@ var arena_x = 3000
 
 
 func station_near():
-    if roaming:
-        return not vault and near_node() and not boss
-    return expedition and checkpoint_id<stations.size() and abs(px-stations[checkpoint_id])<75 and py>=249 and not boss
+    return roaming and not vault and near_node() and not boss
 
 func start_expedition():
     mode = "play"
@@ -780,22 +778,6 @@ func expedition_objects():
             tell("Тайник вскрыт • +4 молекулы")
             cloud(c[0],c[1],gold,22)
             tone(950,0.16)
-    for lock in locks:
-        if lock[3]==0 or abs(px-lock[0])>230:
-            continue
-        var guards = 0
-        for e in foes:
-            if e.guard==lock[0] and e.hp>0:
-                guards += 1
-        var relay_hit = swing>=11 and in_slash(lock[1]-px,lock[2]-py+13,42,33,17)
-        if guards==0 or relay_hit:
-            lock[3] = 0
-            cells += 3
-            cloud(lock[1],lock[2],aqua,19)
-            tell("Барьер открыт • +3 молекулы")
-            tone(975,0.17)
-        elif duration<=0 and abs(px-lock[0])<35:
-            tell("Убери двух стражей или разбей верхнее реле")
     world_tick()
 
 func room_roll(slot, limit):
@@ -1156,8 +1138,23 @@ func panel_input():
         switch_to("menu")
     tone(660,0.12)
 
+var notice_tail = ""
+
 func tell(s):
     message = s
+    notice_tail = ""
+    if s.length()>78:
+        var cut = 78
+        for k in range(78,39,-1):
+            if s[k]==" ":
+                cut = k
+                break
+        message = ""
+        for k in range(s.length()):
+            if k<cut:
+                message += s[k]
+            elif k>cut or s[k]!=" ":
+                notice_tail += s[k]
     duration = 215
     ui_notice_age = 0.0
 
@@ -1200,12 +1197,8 @@ func damage(fall):
             mode = "dead"
             death = 0
             lost += 1
-            if roaming:
-                save_world()
-                return
-            saved[3] = lost
-            saved[4] = stamp
-            persist(saved)
+            save_world()
+            return
     if fall:
         px = lastx
         py = lasty
@@ -1219,8 +1212,6 @@ func collect():
     feeding = 12
     cells += 1
     energy = min(100.0,energy+12)
-    if not expedition and cells%8 == 0:
-        hp = min(7,hp+1)
     tone(986,0.1)
 
 func fire(e,a,s):
@@ -1348,8 +1339,6 @@ func combat():
                 elif phase > 1:
                     for j in range(phase*3):
                         fire(e,age*0.05+j*6.283185/(phase*3),1.45)
-                if not roaming and phase == 3 and (not expedition or age%3==0):
-                    gems.append([e.x,265])
         var extra = 0
         if e.k == 3:
             extra = 20
@@ -1505,10 +1494,6 @@ func play():
                 next_x = clamp(next_x,wx(region)+10,wx(region)+chunk_w-10)
                 if cross>=0 and duration<65:
                     tell(gate_note(cross))
-        for lock in locks:
-            if lock[3]==1 and px<=lock[0]-12 and next_x>lock[0]-12:
-                next_x = lock[0]-12
-                vx = 0
         px = sweep_wall(next_x)
         if roaming and vault:
             px = clamp(px,wx(region)+320,wx(region)+930)
@@ -1524,13 +1509,16 @@ func play():
         vx = 0
         px = move_toward(px,rails[rail][0],2.0)
         vy = 3.2*(int(down("down"))-int(down("up")))
+        if vy<0:
+            vy = max(vy,rails[rail][1]-py)
         jumps = 0
         grace = 5
     py += vy
     ground = false
     sweep_vertical(old)
-    if roaming:
-        py = max(wy(region)+24,py)
+    if roaming and py<wy(region)+24:
+        py = wy(region)+24
+        vy = max(0,vy)
     for t in tiles:
         if rail>=0 and down("down") and t[1]<rails[rail][2]-2:
             continue
@@ -1542,9 +1530,6 @@ func play():
             ground = true
             lastx = clamp(px,t[0]+9,t[0]+t[2]-9)
             lasty = py
-    if not roaming and py>350:
-        damage(true)
-        return
     for i in range(gems.size()-1,-1,-1):
         var g = gems[i]
         if abs(px-g[0])<17 and abs(py-12-g[1])<24:
@@ -2068,44 +2053,6 @@ func visible_x(x,margin):
 func draw_expedition_objects():
     if roaming:
         world_art()
-    if not roaming and zone==2 and visible_x(arena_x,32):
-        var seal = aqua
-        if boss:
-            seal = red
-            box(arena_x-6,0,12,285,"72164c88")
-            box(arena_x-1,0,2,285,"ffbaca")
-            for n in range(28):
-                var sy = n*10
-                var wave_x = sin(clock_fx*0.085+n*0.76)*6
-                disc(arena_x+wave_x,sy,3,seal)
-                disc(arena_x-wave_x,sy,2,"ffc1dc")
-        for sy in [5,279]:
-            halo(arena_x,sy,21,seal)
-            box(arena_x-12,sy-5,24,11,"24132f")
-            box(arena_x-10,sy-3,20,6,seal)
-            fleck(arena_x,sy,4,milk)
-    for s in springs:
-        if visible_x(s[0],26):
-            var bounce = sin(clock_fx*0.15+s[0])*2
-            halo(s[0],s[1]-7,21,aqua)
-            box(s[0]-13,s[1]-5,26,6,"0a344e")
-            box(s[0]-10,s[1]-8+bounce,20,3,aqua)
-            label_at(s[0],s[1]-13+bounce,"↑",milk,13)
-    for v in vents:
-        if visible_x(v[0],46):
-            var warm = vent_phase(v)
-            box(v[0]-14,v[1]-3,28,5,"a32c50")
-            if warm>=84:
-                var height = 18+(warm-84)*0.45
-                var color_fx = gold
-                if warm>=112:
-                    height = 84+sin(clock_fx*0.27)*6
-                    color_fx = red
-                halo(v[0],v[1]-height*0.5,height*0.65,color_fx)
-                for j in range(7):
-                    var x = v[0]+sin(j+clock_fx*0.18)*9
-                    box(x,v[1]-height*0.85,3,height*0.85,color_fx+"77")
-                    disc(x,v[1]-height*(0.39+j*0.096),2+j%3,color_fx)
     for c in caches:
         if c[2]>0 and visible_x(c[0],32):
             halo(c[0],c[1],27,gold)
@@ -2113,27 +2060,6 @@ func draw_expedition_objects():
             box(c[0]-12,c[1]-8,24,2,gold)
             box(c[0]-3,c[1]-2,6,6,gold)
             box(c[0]-1,c[1]-1,2,4,"5d3e42")
-    for lock in locks:
-        if lock[3]==1 and visible_x(lock[0],185):
-            box(lock[0]-5,46,10,239,"f24a7448")
-            box(lock[0]-2,46,4,239,"ff7198")
-            for j in range(12):
-                var y = 52+j*19+sin(clock_fx*0.17+j)*3
-                box(lock[0]-8,y,16,2,"ffb18e")
-            halo(lock[1],lock[2],24,gold)
-            disc(lock[1],lock[2],9,"723d56")
-            disc(lock[1],lock[2],5,gold)
-            label_at(lock[1],lock[2]-14,"РЕЛЕ",gold,10)
-    for x in stations:
-        if visible_x(x,42):
-            halo(x,260,39,aqua)
-            box(x-12,274,24,11,"14617a")
-            disc(x,263,9,"1f8294")
-            disc(x,263,4+sin(clock_fx*0.08)*1.5,milk)
-            label_at(x,245,"B  /  УЗЕЛ",aqua,11)
-    if not roaming and not boss and visible_x(zone_length-30,44):
-        halo(zone_length-30,257,36,aqua)
-        label_at(zone_length-30,258,">",milk,20)
     for p in pulse_shots:
         if visible_x(p[0],22):
             var direction = p[2]/10.0
@@ -2527,7 +2453,11 @@ func hud():
         layer(0.98+0.02*t,(1-t)*14,t)
         plate(42,312,556,31,"0a1c2a","377275")
         mark(58,327,3,ui_tint)
-        label_at(320,332,message,ui_light,11)
+        if notice_tail.length()>0:
+            label_at(320,324,message,ui_light,11)
+            label_at(320,336,notice_tail,ui_light,11)
+        else:
+            label_at(320,332,message,ui_light,11)
         box(54,341,532*duration/215.0,1,ui_tint)
         layer(1.0,0.0,1.0)
 
@@ -2585,9 +2515,6 @@ func inventory_screen():
     var double_jump = can_double()
     var dash_ready = can_dash()
     var ranks = ["Ранг "+str(pulse_rank)+" / 2","Ранг "+str(sprint_rank)+" / 2",["Закрыт","Открыт"][int(double_jump)],["Закрыт","Открыт"][int(dash_ready)]]
-    if not expedition:
-        ranks[0] = "В экспедиции"
-        ranks[1] = "В экспедиции"
     var names = ["Импульс","Подвижность","Двойной прыжок","Рывок"]
     var controls = ["Q","A / D","Пробел","Shift"]
     for i in range(4):
@@ -2601,7 +2528,7 @@ func inventory_screen():
 
 func summary_screen():
     var title = "CELL"
-    var line = level_names[zone]
+    var line = region_names[region]
     var accent = ui_tint
     if mode=="dead":
         title = "Мембрана разрушена"
@@ -2837,14 +2764,10 @@ var gene_titles = ["Второй прыжок","Рывок","Регенерац�
 var map_titles = ["Поверхность","Лаборатория","Биосектор","Коллекторы","Реактор","Бездны","Ядро"]
 
 func can_double():
-    if roaming:
-        return genes.find(0)>=0
-    return zone>0 or room>=5 or (expedition and furthest_x>=500)
+    return genes.find(0)>=0
 
 func can_dash():
-    if roaming:
-        return genes.find(1)>=0
-    return zone>1 or (zone==1 and room>=5) or (expedition and (zone>0 or furthest_x>=1500))
+    return genes.find(1)>=0
 
 func network_map():
     stage_frame(22,25,596,310,"Сеть узлов","map")
@@ -3342,7 +3265,7 @@ func structure_art():
                 box(shaft-38,py,76,11,"245565")
                 box(shaft-38,py,76,3,gold)
     for rail in rails:
-        if visible_x(rail[0],20):
+        if rail[1]<camera_y+360 and rail[2]>camera_y and visible_x(rail[0],20):
             for side in [-10,10]:
                 box(rail[0]+side,rail[1],3,rail[2]-rail[1],"579698")
             for y in range(rail[1],rail[2],11):
@@ -3481,7 +3404,7 @@ func corridor_art():
 func foreground():
     for k in range(4):
         var x = camera_x+k*247-int(camera_x*1.24)%247
-        if abs(x-draw_x)<75 or x>camera_x+640:
+        if abs(x-draw_x)<90 or x>camera_x+640:
             continue
         var y = camera_y+329+sin(k*2+clock_fx*0.014)*5
         box(x,y,33,45,"040a17ca")

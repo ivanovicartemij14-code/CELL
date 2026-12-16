@@ -102,6 +102,11 @@ func run():
         print("WORLD_FRAME quality=",quality," p50_us=",frames[60]," p95_us=",frames[113]," peak_chunks=",peak)
     scene.set_quality(2)
     replay(scene)
+    scene.enter_world()
+    assert(scene.genes.size()==7 and scene.region==6)
+    scene.tell("Ёж идёт по шлюзу. ".repeat(6))
+    assert(scene.message.length()<=78 and not scene.notice_tail.is_empty())
+    print("WORLD_RELOAD_OK")
     print("WORLD_OK")
     quit()
 
