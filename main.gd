@@ -1,6 +1,6 @@
 extends Node2D
 
-var keys = {"left":[KEY_A,KEY_LEFT],"right":[KEY_D,KEY_RIGHT],"up":[KEY_W,KEY_UP],"down":[KEY_S,KEY_DOWN],"jump":[KEY_SPACE],"parry":[KEY_F],"hit":[KEY_J],"eat":[KEY_K],"dash":[KEY_SHIFT],"esc":[KEY_ESCAPE],"book":[KEY_TAB],"full":[KEY_F11],"ok":[KEY_ENTER,KEY_KP_ENTER],"map":[KEY_M],"inventory":[KEY_I],"shoot":[KEY_Q],"key_shoot":[KEY_Q],"shop":[KEY_B]}
+var keys = {"left":[KEY_A,KEY_LEFT],"right":[KEY_D,KEY_RIGHT],"up":[KEY_W,KEY_UP],"down":[KEY_S,KEY_DOWN],"jump":[KEY_SPACE],"charge":[KEY_E],"parry":[KEY_F],"hit":[KEY_J],"eat":[KEY_K],"dash":[KEY_SHIFT],"esc":[KEY_ESCAPE],"book":[KEY_TAB],"full":[KEY_F11],"ok":[KEY_ENTER,KEY_KP_ENTER],"map":[KEY_M],"inventory":[KEY_I],"shoot":[KEY_Q],"key_shoot":[KEY_Q],"shop":[KEY_B]}
 var pressed = {}
 var held = {}
 var bank = {}
@@ -816,6 +816,7 @@ func start_expedition():
     parry = 0
     recovery = 0
     swing = 0
+    heavy = false
     hurt = 0
     chain = 0
     combo_time = 0
@@ -1520,6 +1521,14 @@ func resume_run():
 func damage(fall):
     if hurt <= 0 or fall:
         hp -= 1
+        if roaming:
+            impact = 11+5*int(boss or fall)
+            charging = 0
+            if not fall:
+                vx = -face*(2.5+int(boss))
+                vy = -2.7
+                burst = 0
+                ground = false
         chain = 0
         hurt = 68
         tone(108,0.25)
@@ -1544,6 +1553,7 @@ func damage(fall):
         jumps = 0
 
 func collect():
+    feeding = 12
     cells += 1
     energy = min(100.0,energy+12)
     if not expedition and cells%8 == 0:
@@ -1565,8 +1575,21 @@ func counter():
 
 func combat():
     var eat = tap("eat")
-    if (down("hit") or down("mouse_hit") or tap("mouse_hit")) and swing <= 0 and burst <= 0:
-        var aim = aim_vector(down("mouse_hit") or tap("mouse_hit"))
+    var unleash = false
+    if roaming:
+        if down("charge") and energy>=25 and burst<=0:
+            charging = min(45,charging+1)
+        elif charging>0:
+            unleash = charging>=24 and energy>=25 and burst<=0
+            charging = 0
+            if unleash:
+                swing = 0
+                energy -= 25
+                cloud(px,py-14,gold,16)
+    if (unleash or down("hit") or down("mouse_hit") or tap("mouse_hit")) and swing <= 0 and burst <= 0:
+        heavy = unleash
+        sequence_step = (sequence_step+1)%3
+        var aim = aim_vector(unleash or down("mouse_hit") or tap("mouse_hit"))
         slash_x = aim[0]
         slash_y = aim[1]
         if abs(slash_x)>0.01:
@@ -1634,6 +1657,7 @@ func combat():
         if e.k == 3:
             extra = 20
         if eat and e.hp == 1 and e.k != 3 and abs(dx)<61 and abs(dy)<48:
+            feeding = 23
             hp = min(7,hp+2)
             energy = 100.0
             hurt = 40
@@ -1648,8 +1672,9 @@ func combat():
                 vy = -6.5
                 spring_lift = 9
         elif swing >= 14-3*int(expedition) and e.flash <= 0 and in_slash(dx,dy,51+extra,35+extra,17+extra):
-            e.hp -= 1
-            if e.k==3 and (e.hp==16 or e.hp==8):
+            var previous_health = e.hp
+            e.hp -= 1+2*int(heavy)
+            if e.k==3 and ((previous_health>16 and e.hp<=16) or (previous_health>8 and e.hp<=8)):
                 hp = min(7,hp+3)
                 shots = []
                 cloud(px,py-12,aqua,20)
@@ -1895,6 +1920,8 @@ func motion_step():
     var old_room = room
     var was_grounded = ground
     var old_mode = mode
+    var fall_speed = vy
+    var facing_before = face
     prev_x = px
     prev_y = py
     for e in foes:
@@ -1903,6 +1930,8 @@ func motion_step():
         e.ox = e.x
         e.oy = e.y
     update_game()
+    if roaming and mode=="play":
+        animate_cell(was_grounded,fall_speed,facing_before)
     if old_room!=room or old_zone!=zone or old_mode!=mode or abs(px-prev_x)>14 or abs(py-prev_y)>16:
         prev_x = px
         prev_y = py
@@ -1935,6 +1964,8 @@ func interpolate_frame(fraction):
     if roaming and mode!="menu":
         camera_x = max(0,int(draw_x)-290)
         camera_y = max(0,int(draw_y)-235)
+        if impact>4 and post_enabled and detail>0:
+            camera_y += int(sin(impact*2)*impact*0.19)
         return
     if expedition and mode!="menu":
         camera_x = clamp(int(draw_x)-280.0,0.0,zone_length-640.0)
@@ -2081,6 +2112,22 @@ func avatar(x,y,s):
         lift = 0
         squash = 0
         f = 1
+    if roaming and s==2:
+        squash += pose_squash
+        tilt += pose_lean
+        if hp<=2:
+            halo(x,y-14,21+sin(tm*0.27)*6,red)
+        if charging>0 or rebirth>0 or flourish>0 or feeding>0:
+            var shine = gold
+            if charging<24:
+                shine = aqua
+            for n in range(9):
+                var ang = n*0.69813+tm*0.1
+                var rad = 20+sin(tm*0.15+n)*4+rebirth*0.36
+                disc(x+cos(ang)*rad,y-14+sin(ang)*rad,2,shine)
+        for n in range(genes.size()):
+            var ang = 3.65+n*0.63+0.12*sin(tm*0.1)
+            fleck(x+cos(ang)*16,y-14+sin(ang)*16,3,gold)
     var hx = x+tilt*s
     var hy = y-(8.0+lift+pulse-4*squash)*s
     halo(hx,hy,22*s,"21ffe5")
@@ -2108,16 +2155,16 @@ func avatar(x,y,s):
     var colors = ["8cecdc","d6ffef","effffd","ffffff","2697b3","09203a"]
     var sx = s*(1+squash*0.65)
     var sy = s*(1-squash)
-    for j in range(12):
-        var row = hero_shell[j]
-        for i in range(15):
-            var v = "abcdef".find(row[i])
-            if v>=0:
-                var ax = hx+(i-7)*sx+(5-j)*tilt*0.26
-                var ay = hy+(j-6)*sy
-                box(ax-sx*0.5,ay,sx,sy,colors[v])
+    if shell_atlas.size()==0:
+        cache_shell()
+    if roaming and s==2 and impact>5:
+        colors = ["ff6681","ffbfce","ffffff","ffffff","df345a","370824"]
+    for span in shell_atlas:
+        var ax = hx+(span[0]-7)*sx+(5-span[1])*tilt*0.26
+        var ay = hy+(span[1]-6)*sy
+        box(ax-sx*0.5,ay,sx*span[2],sy,colors[span[3]])
     var blink = 2.25
-    if int(tm+75)%209<6:
+    if int(tm+75)%209<6 or (roaming and impact>6):
         blink = 0.65
     for side in range(-1,2,2):
         var eye_x = hx+(side*2.2+0.46*f)*sx
@@ -2132,10 +2179,14 @@ func avatar(x,y,s):
         var arc = -1.52+prog*3.35
         for i in range(27):
             var a = arc-i*0.064
+            if roaming and sequence_step==2:
+                a = -a
             var radius = 47-i*0.45
             var ax = hx+(slash_x*cos(a)-slash_y*sin(a)*0.72)*radius
             var ay = hy+(slash_y*cos(a)+slash_x*sin(a)*0.72)*radius
             disc(ax,ay,5-i*0.16,"51e9ee66")
+            if heavy:
+                disc(ax,ay,6-i*0.19,gold)
             disc(ax,ay,3-i*0.09,milk)
             if i==0:
                 fleck(ax,ay,6,milk)
@@ -2928,6 +2979,11 @@ func enter_world():
 
 func land_world():
     region = anchor
+    rebirth = 32
+    impact = 0
+    charging = 0
+    flourish = 0
+    hurt = 54
     stations = []
     px = wx(region)+130.0
     py = wy(region)+462.0
@@ -3012,3 +3068,113 @@ func world_art():
             disc(x,y-29,15,"126376")
             disc(x,y-29,8+sin(clock_fx*0.09)*2,aqua)
             label_at(x,y-57,"УЗЕЛ   /   B",milk,11)
+
+var pose = "idle"
+var pose_age = 0
+var pose_squash = 0.0
+var pose_lean = 0.0
+var impact = 0
+var rebirth = 0
+var feeding = 0
+var flourish = 0
+var charging = 0
+var heavy = false
+var sequence_step = 0
+var shell_atlas = []
+
+func cache_shell():
+    for j in range(12):
+        var row = hero_shell[j]
+        var end = 0
+        for i in range(15):
+            if i<end:
+                continue
+            var v = "abcdef".find(row[i])
+            if v>=0:
+                end = i+1
+                for n in range(i+1,15):
+                    if row[n]!=row[i]:
+                        break
+                    end += 1
+                shell_atlas.append([i,j,end-i,v])
+
+func animate_cell(was_grounded,fall_speed,facing_before):
+    impact = max(0,impact-1)
+    rebirth = max(0,rebirth-1)
+    feeding = max(0,feeding-1)
+    flourish = max(0,flourish-1)
+    var state = "idle"
+    var deform = 0.0
+    var lean = 0.0
+    if impact>0:
+        state = "stun"
+        deform = min(0.37,impact*0.028)
+        lean = -face*impact*0.12
+    elif rebirth>16:
+        state = "spawn"
+        deform = (rebirth-16)*0.023
+    elif burst>0:
+        state = "dodge"
+        lean = face*1.6
+    elif parry>0:
+        state = "guard"
+        deform = 0.11
+    elif swing>0:
+        state = "strike"
+        lean = slash_x*1.4
+        deform = -0.07+slash_y*0.1
+        if heavy:
+            state = "heavy"
+            lean *= 1.6
+        elif not ground:
+            state = "air"
+        elif abs(vx)>2:
+            state = "lunge"
+        if swing<7:
+            state = "recover"
+            lean *= swing/7.0
+    elif charging>0:
+        state = "charge"
+        deform = 0.15+sin(age*0.43)*0.06
+    elif not ground:
+        state = "fall"
+        if vy<0:
+            state = "jump"
+            if jumps==2:
+                state = "double"
+                lean = sin(vy*0.85)*1.5
+            deform = -0.1
+            if was_grounded:
+                state = "push"
+                deform = 0.32
+    elif not was_grounded:
+        state = "land"
+        if fall_speed>7:
+            state = "slam"
+            deform = 0.26
+            cloud(px,py,aqua,6)
+    elif down("down"):
+        state = "crouch"
+        deform = 0.37
+        if abs(vx)>2:
+            state = "slide"
+            lean = face*1.8
+    elif facing_before!=face or vx*face<0:
+        state = "turn"
+        lean = -2*face
+    elif abs(vx)>0.1:
+        state = "walk"
+        if not down("left") and not down("right"):
+            state = "brake"
+            lean = -face*1.6
+        elif abs(vx)<1.5:
+            state = "start"
+            lean = face*1.6
+        elif abs(vx)>3:
+            state = "run"
+    if state!=pose:
+        pose = state
+        pose_age = 0
+    pose_age += 1
+    pose_lean += (lean-pose_lean)*0.42
+    pose_squash += (deform-pose_squash)*0.57
