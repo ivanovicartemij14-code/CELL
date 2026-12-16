@@ -3352,3 +3352,15 @@ function testBiology(){
  console.log('CELL_AIM_RUPTURE_THEME_OK')
 }
 testBiology()
+
+function worldTest(){
+ slot=[];held={right:true};pressed={};enter_world()
+ for(let n=0;n<350;n++)motion_step()
+ if(region!==1||anchor!==1)throw Error('walk')
+ held={};enter_world();if(region!==1||!near_node())throw Error('save')
+ hurt=0;damage(false);motion_step();if(pose!=='stun')throw Error('hit')
+ held={charge:true};for(let n=0;n<32;n++)motion_step()
+ held={};motion_step();if(!heavy)throw Error('charge')
+ console.log("WORLD_CONTROL_OK")
+}
+worldTest()

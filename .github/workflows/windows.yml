@@ -1,7 +1,7 @@
 name: CELL Windows x64
 on:
   push:
-    branches: [main, master, cell-demo]
+    branches: [main, master, cell-demo, world-overhaul]
     tags: ['v*']
   workflow_dispatch:
 permissions:
@@ -73,6 +73,12 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a godot --audio-driver Dummy --script res://tests/performance.gd --quit-after 2400 2>&1 | tee /tmp/perf.log
           grep -q CELL_PERF_OK /tmp/perf.log
           if grep -E 'SCRIPT ERROR|ERROR:' /tmp/perf.log; then exit 1; fi
+      - name: World traversal and frame timings
+        run: |
+          set -euo pipefail
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a godot --audio-driver Dummy --script res://tests/world.gd --quit-after 1500 2>&1 | tee /tmp/world.log
+          grep -q WORLD_OK /tmp/world.log
+          if grep -E 'SCRIPT ERROR|ERROR:' /tmp/world.log; then exit 1; fi
       - name: Export and package
         run: |
           set -euo pipefail
