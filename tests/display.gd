@@ -24,7 +24,8 @@ func run():
     click.button_index = MOUSE_BUTTON_LEFT
     click.position = Vector2(192,174)
     click.pressed = true
-    Input.parse_input_event(click)
+    root.push_input(click,true)
+    assert(scene.tap("ok"))
     await create_timer(0.25).timeout
     assert(scene.mode=="play")
     var world_hash = await check_frame()
