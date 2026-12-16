@@ -18,10 +18,81 @@ function point(x,y){return [x,y]}
 function ribbon(points,width,c){ctx.strokeStyle='#'+c;ctx.lineWidth=width;ctx.beginPath();for(let i=0;i<points.length;i++){let [x,y]=points[i];if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.stroke()}
 const exp=Math.exp;
 function layer(zoom,dy,opacity){
- ctx.setTransform(zoom,0,0,zoom,320*(1-zoom),180*(1-zoom)+dy);
+ const ratio=resolution/100;ctx.setTransform(zoom*ratio,0,0,zoom*ratio,320*(1-zoom)*ratio,(180*(1-zoom)+dy)*ratio);
  ctx.globalAlpha=clamp(opacity,0,1);
 }
-function save_preferences(){try{localStorage.setItem('cell.ui',JSON.stringify([volume,detail]))}catch{}}
+function save_preferences(){try{localStorage.setItem('cell.ui',JSON.stringify([volume,detail])); localStorage.setItem('cell.perf',JSON.stringify([quality,frame_limit,resolution,glow_enabled,shadows_enabled,particles_enabled,post_enabled,fps_enabled]))}catch{}}
+let quality = 2
+let frame_limit = 60
+let resolution = 100
+let glow_enabled = true
+let shadows_enabled = true
+let particles_enabled = true
+let post_enabled = false
+let fps_enabled = false
+let auto_quality = false
+let sample_time = 0.0
+let sample_frames = 0
+let sample_skip = 0.5
+let fps_time = 0.0
+let fps_count = 0
+let fps_value = 0
+let quality_names = ["Очень низкие","Низкие","Средние","Высокие"]
+let frame_choices = [30,60,120,0]
+let scale_choices = [60,75,90,100]
+let graphics_labels = ["Профиль","Лимит FPS","Масштаб","Свечение","Тени","Частицы","Постэффекты","Счётчик FPS","Автоподбор","Назад"]
+
+function set_quality(q){
+ quality=q;detail=Number(q>0);glow_enabled=shadows_enabled=q>=2;particles_enabled=q>0;post_enabled=q===3;
+}
+function apply_display(){
+ cv.width=640*resolution/100;cv.height=360*resolution/100;
+ ctx.setTransform(resolution/100,0,0,resolution/100,0,0);ui_idle=0;
+}
+function change_graphics(i,direction){
+ const cycle=(list,v)=>list[(list.indexOf(v)+direction+list.length)%list.length];
+ if(i<7)auto_quality=false;
+ if(i===0)set_quality((quality+direction+4)%4);
+ if(i===1)frame_limit=cycle(frame_choices,frame_limit);
+ if(i===2)resolution=cycle(scale_choices,resolution);
+ if(i===3)glow_enabled=!glow_enabled;
+ if(i===4)shadows_enabled=!shadows_enabled;
+ if(i===5)particles_enabled=!particles_enabled;
+ if(i===6)post_enabled=!post_enabled;
+ if(i===7)fps_enabled=!fps_enabled;
+ if(i===8){auto_quality=true;set_quality(3);sample_time=-.6;sample_frames=0;resolution=100;frame_limit=60}
+ if(i===9){switch_to('settings');return}
+ apply_display();if(!auto_quality)save_preferences()
+}
+function graphics_screen(){
+ stage_frame(96,10,448,340,"Графика","bolt");
+ let values=[quality_names[quality],frame_limit||"Без лимита",resolution+" %",...[glow_enabled,shadows_enabled,particles_enabled,post_enabled,fps_enabled].map(v=>v?"Вкл":"Выкл"),auto_quality?"В игре…":"Запустить",""];
+ graphics_labels.forEach((name,i)=>{
+ const [x,y,w,h]=ui_rect(i);
+ plate(x,y,w,h,i===choice?"10434b":"102436",i===choice?ui_tint:ui_line);
+ label_at(246,y+16,name,ui_light,12);label_at(425,y+16,String(values[i]),ui_tint,12)
+ });
+ label_at(320,335,"Автоподбор измеряет FPS во время игры",ui_muted,11);
+}
+function monitor_frames(dt){
+ if(fps_enabled||auto_quality){
+ fps_time+=dt;fps_count++;
+ if(fps_time>=.5){fps_value=Math.round(fps_count/fps_time);fps_count=fps_time=0}
+ box(5,337,104,19,ink+"f0");label_at(57,351,(auto_quality?"Тест ":"")+fps_value+" FPS",aqua,11)
+ }
+ if(!auto_quality||mode!=="play")return;
+ sample_time+=dt;if(sample_time<=0)return;
+ sample_frames++;if(sample_time<2.5)return;
+ const rate=sample_frames/sample_time;
+ if(rate<56&&quality>0){set_quality(quality-1);resolution=scale_choices[quality];sample_frames=0;sample_time=-.45;apply_display()}
+ else{auto_quality=false;frame_limit=rate<50?30:60;save_preferences();tell("Тест • "+quality_names[quality]+" • "+Math.round(rate)+" FPS")}
+}
+function draw_sky(sky,mid,shift){
+ if(typeof ctx==='undefined')return;
+ const x=365-shift;const grad=ctx.createRadialGradient(x,95,0,x,95,415);
+ grad.addColorStop(0,'#'+mid);grad.addColorStop(1,'#'+sky);
+ ctx.fillStyle=grad;ctx.fillRect(0,0,640,360)
+}
 let zone = 0;
 let room = 0;
 let tick = 0;
@@ -326,6 +397,9 @@ let pulse = pulse_shots[i];
 pulse[0] += pulse[2];
 pulse[3] -= 1;
 for(let e of foes){
+if(abs(e.x-pulse[0])>33){
+continue;
+}
 let radius = 17;
 if(e.k==3){
 radius = 33;
@@ -559,7 +633,10 @@ if(mode=="pause"){
 return ["Вернуться","Инвентарь","Карта","Настройки","Атлас","В главное меню"];
 }
 if(mode=="settings"){
-return ["Звук","Эффекты","Режим экрана","Назад"];
+return ["Звук","Эффекты","Режим экрана","Графика","Назад"];
+}
+if(mode=="graphics"){
+return graphics_labels;
 }
 if(mode=="shop"){
 return ["Импульс","Подвижность","Вернуться"];
@@ -588,8 +665,11 @@ return [64,158+34*i,208,29];
 if(mode=="pause"){
 return [203,98+32*i,234,27];
 }
+if(mode=="graphics"){
+return [119,63+i*26,402,23];
+}
 if(mode=="settings"){
-return [162,112+41*i,316,34];
+return [162,98+37*i,316,32];
 }
 if(mode=="confirm"){
 return [204,177+37*i,232,31];
@@ -729,6 +809,9 @@ if(tap("esc")){
 if(mode=="pause" || mode=="shop"){
 switch_to("play");
 }
+else if(mode=="graphics"){
+switch_to("settings");
+}
 else if(mode=="settings"){
 switch_to(prior);
 }
@@ -743,6 +826,13 @@ choice = (choice+items.length-1)%items.length;
 }
 if(tap("down") || (mode=="shop" && tap("right"))){
 choice = (choice+1)%items.length;
+}
+if(mode=="graphics"){
+if(tap("ok") || tap("left") || tap("right")){
+ui_idle = 0.0;
+change_graphics(choice,tap("left") ? -1 : 1);
+}
+return;
 }
 let adjust = mode=="settings" && choice<3 && (tap("left") || tap("right"));
 if(!tap("ok") && !adjust){
@@ -759,10 +849,14 @@ if(choice==0){
 volume = (volume+1+4*int(tap("left")))%6;
 }
 else if(choice==1){
-detail = 1-detail;
+set_quality(detail ? 0 : 3);
+auto_quality = false;
 }
 else if(choice==2){
 screen();
+}
+else if(choice==3){
+switch_to("graphics");
 }
 else{
 switch_to(prior);
@@ -811,7 +905,10 @@ duration = 215;
 ui_notice_age = 0.0;
 }
 function cloud(x,y,c,n){
-for(let i of range(min(n,max(0,160-sparks.length)))){
+if(!particles_enabled || !visible_x(x,70)){
+return;
+}
+for(let i of range(min(n,max(0,[24,48,96,160][quality]-sparks.length)))){
 sparks.push([x,y,sin(i*7.7)*2.1,cos(i*7.7)*2.1-0.8,24,c]);
 }
 }
@@ -1253,6 +1350,9 @@ let old = py;
 py += vy;
 ground = false;
 for(let t of tiles){
+if(t[1]<old || t[1]>py){
+continue;
+}
 if(px>=t[0]-5 && px<=t[0]+t[2]+5 && old<=t[1] && py>=t[1] && vy>=0){
 py = t[1];
 vy = 0;
@@ -1365,6 +1465,9 @@ let old_mode = mode;
 prev_x = px;
 prev_y = py;
 for(let e of foes){
+if(expedition && abs(e.home-px)>475 && e.k!=3){
+continue;
+}
 e.ox = e.x;
 e.oy = e.y;
 }
@@ -1416,11 +1519,16 @@ box(x,y-r,1,r*2+1,c);
 box(x-1,y-1,3,3,c);
 }
 function halo(x,y,r,c){
-if(detail==0){
+if(!glow_enabled){
 return;
 }
+if(quality==3){
 for(let i of range(1,5)){
 disc(x,y,r*i/4.0,c+"10");
+}
+}
+else{
+disc(x,y,r*0.8,c+"20");
 }
 disc(x,y,r*0.34,c+"18");
 }
@@ -1431,20 +1539,21 @@ let lit = ["ff846f","5cffdc","ff435c"][zone];
 let shadow = ["130f23","041429","130b1b"][zone];
 let shift = (draw_x-int(draw_x/840)*840)*0.09;
 let tm = clock_fx*0.012;
-box(0,0,640,360,sky);
-for(let i of range(10)){
-disc(365-shift,95,395-i*34,tone_mid+"32");
-}
+draw_sky(sky,tone_mid,shift);
 for(let j of range(8)){
 let x = (113*j+room*51+808-int(shift))%800-72;
 let y = (j*131+zone*17)%260+30;
 let r = 30+(j*31)%53;
 disc(x,y,r,lit+"13");
+if(shadows_enabled){
 disc(x+2,y+3,r-3,shadow+"b0");
+}
 disc(x+6,y-2,r-9,tone_mid+"51");
+if(shadows_enabled){
 disc(x+11,y-6,r*0.39,shadow+"68");
+}
 if(detail>0){
-for(let n of range(12)){
+for(let n of range(4+quality*2)){
 let a = j+n*2.4+tm*0.09;
 disc(x+cos(a)*r*0.81,y+sin(a)*r*0.81,1+n%4,lit+"23");
 }
@@ -1464,7 +1573,7 @@ disc(x,y+3,2,lit+"39");
 ribbon(points,12,shadow+"a8");
 ribbon(points,2,lit+"39");
 }
-for(let i of range(27+detail*39)){
+for(let i of range(10+quality*18)){
 let x = (i*107+810-draw_x*0.24+clock_fx*(0.11+0.07*(i%4)));
 x -= int(x/730)*730+40;
 let y = (i*83+zone*13)%335+sin(tm+i)*12;
@@ -1474,7 +1583,7 @@ disc(x-1,y-2,8,lit+"60");
 disc(x+1,y-1,6,shadow+"ae");
 box(x-5,y-8,6,2,lit+"99");
 }
-else{
+else if(particles_enabled){
 box(x,y,1+i%2,1+i%2,lit+"9a");
 }
 }
@@ -1483,7 +1592,7 @@ let x = i*16-14;
 let h = 22+sin(i*0.71)*10+cos(i*0.35)*8;
 disc(x,363-h*0.4,h,tone_mid);
 disc(x,367-h*0.4,h,shadow);
-if(detail>0){
+if(quality==3){
 let stem = [point(x,352-h*1.26),point(x+sin(i+tm)*3,346-h*1.26),point(x+sin(i+2.1+tm)*3,340-h*1.26)];
 ribbon(stem,2,tone_mid);
 disc(x+sin(i+2.1+tm)*3,340-h*1.26,2,lit+"88");
@@ -1492,7 +1601,7 @@ let cap = 9+sin(i*0.4+room)*8;
 disc(x,20,cap+6,shadow);
 }
 }
-function tissue(t){
+function bake_tissue(t){
 let x = t[0];
 let y = t[1];
 let w = t[2];
@@ -1797,7 +1906,7 @@ function world(){
 draw_offset = camera_x;
 for(let t of tiles){
 if(visible_x(t[0]+t[2]*0.5,t[2]*0.5+16)){
-tissue(t);
+bake_tissue(t);
 }
 }
 if(expedition){
@@ -1882,6 +1991,9 @@ disc(draw_x+cos(a)*death*1.6,draw_y-13+sin(a)*death*1.6,4-death*0.14,aqua);
 }
 }
 for(let p of sparks){
+if(!particles_enabled){
+break;
+}
 box(p[0]-p[2]*(1-blend),p[1]-p[3]*(1-blend),2,2,p[5]);
 }
 draw_offset = 0.0;
@@ -2174,7 +2286,7 @@ label_at(147,50,str(int(energy/(13-2*pulse_rank))),ui_light,10+int(2*ui_ammo_fla
 else{
 label_at(91,49,"ATP   "+str(int(energy)),ui_tint,9);
 }
-if(ui_hit>0.0 && detail>0){
+if(ui_hit>0.0 && post_enabled){
 box(12,6,149,2,red);
 }
 plate(174,6,193,39,"081925","254553");
@@ -2359,7 +2471,7 @@ if(mode=="play" || mode=="pause" || mode=="dead" || mode=="win" || mode=="comple
 world();
 if(mode=="play"){
 hud();
-if(ui_enter<1.0){
+if(ui_enter<1.0 && post_enabled){
 layer(1.0,0.0,(1-ui_enter)*0.65);
 box(0,0,640,360,"04101c");
 layer(1.0,0.0,1.0);
@@ -2382,6 +2494,9 @@ title_scene();
 else if(mode=="pause"){
 stage_frame(175,36,290,278,"Пауза","pause");
 button_list();
+}
+else if(mode=="graphics"){
+graphics_screen();
 }
 else if(mode=="settings"){
 stage_frame(137,40,366,278,"Настройки","bolt");
@@ -2441,5 +2556,27 @@ cv.addEventListener('wheel',e=>{if(mode==='play'){e.preventDefault();pressed.das
 for(let [k,s] of Object.entries({left:'◀',right:'▶',up:'↑',down:'↓',ok:'Enter',jump:'Прыжок',hit:'Удар',shoot:'Выстрел',eat:'Захват',shop:'Узел',inventory:'Инвентарь',map:'Карта',dash:'Рывок',esc:'Esc',book:'Атлас',full:'⛶'})){
 let b=document.createElement('button');b.textContent=s;document.querySelector('nav').append(b);
 b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);press(k)};b.onlostpointercapture=b.onpointercancel=b.onpointerup=()=>held[k]=false;b.oncontextmenu=e=>e.preventDefault()}
-let last=0,rem=0;function frame(ms){let dt=min(100,ms-last);rem+=dt;last=ms;while(rem>=1000/60){motion_step();pressed={};rem-=1000/60}ui_tick(dt/1000);if(ui_draw_needed(dt/1000)){interpolate_frame(rem*0.06);render_game()}requestAnimationFrame(frame)}requestAnimationFrame(frame)
+try{
+ let p=JSON.parse(localStorage.getItem('cell.perf'));
+ if(p?.length===8&&[0,1,2,3].includes(p[0])&&frame_choices.includes(p[1])&&scale_choices.includes(p[2])){
+ [quality,frame_limit,resolution,glow_enabled,shadows_enabled,particles_enabled,post_enabled,fps_enabled]=p;
+ apply_display()
+ }
+}catch{}
+let last=0,rem=0,nextDraw=0,lastDraw=0;
+function frame(ms){
+ const dt=Math.min(100,ms-last);last=ms;rem+=dt;
+ while(rem>=1000/60){motion_step();pressed={};rem-=1000/60}
+ if(ms>=nextDraw-0.8){
+ const elapsed=Math.min(0.25,(ms-lastDraw)/1000);lastDraw=ms;
+ const interval=frame_limit?1000/frame_limit:0;
+ nextDraw=Math.max(nextDraw+interval,ms+interval*.5);
+ ui_tick(elapsed);
+ if(ui_draw_needed(elapsed)||fps_enabled||auto_quality){
+ interpolate_frame(rem*.06);render_game();monitor_frames(elapsed)
+ }
+ }
+ requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
 </script></html>

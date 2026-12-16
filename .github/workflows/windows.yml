@@ -65,6 +65,12 @@ jobs:
           path: |
             CELL-Screenshots.zip
             screenshots/CELL-UI.png
+      - name: Graphics settings and restart stress test
+        run: |
+          set -euo pipefail
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a godot --audio-driver Dummy --script res://tests/performance.gd --quit-after 2400 2>&1 | tee /tmp/perf.log
+          grep -q CELL_PERF_OK /tmp/perf.log
+          if grep -E 'SCRIPT ERROR|ERROR:' /tmp/perf.log; then exit 1; fi
       - name: Export and package
         run: |
           set -euo pipefail
@@ -73,7 +79,7 @@ jobs:
           test -s build/CELL.exe
           test ! -f build/CELL.pck
           file build/CELL.exe | grep -E 'PE32\+.*x86-64'
-          cp README.md build/
+          cp README.md PERFORMANCE.md build/
           curl -fsSL --retry 3 https://raw.githubusercontent.com/godotengine/godot/4.4.1-stable/LICENSE.txt -o build/GODOT-LICENSE.txt
           curl -fsSL --retry 3 https://raw.githubusercontent.com/godotengine/godot/4.4.1-stable/COPYRIGHT.txt -o build/GODOT-COPYRIGHT.txt
           zip -j CELL-Windows-x64.zip build/*
@@ -115,7 +121,7 @@ jobs:
           name: CELL-Screenshots
       - run: |
           tag="$GITHUB_REF_NAME"
-          if [[ "$GITHUB_REF_TYPE" == branch ]]; then tag="v0.3.$GITHUB_RUN_NUMBER"; fi
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then tag="v0.4.$GITHUB_RUN_NUMBER"; fi
           gh release create "$tag" CELL-Windows-x64.zip CELL-Screenshots.zip screenshots/CELL-UI.png --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CELL $tag" --notes "Windows x64 • Распакуйте архив и запустите CELL.exe."
         env:
           GH_TOKEN: ${{ github.token }}
