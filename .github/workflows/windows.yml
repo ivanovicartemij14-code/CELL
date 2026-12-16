@@ -1,7 +1,7 @@
 name: CELL Windows x64
 on:
   push:
-    branches: [main, master, cell-demo, architecture-2]
+    branches: [main, master, cell-demo]
     tags: ['v*']
   workflow_dispatch:
 permissions:
@@ -101,6 +101,7 @@ jobs:
           curl -fsSL --retry 3 https://raw.githubusercontent.com/godotengine/godot/4.4.1-stable/LICENSE.txt -o build/GODOT-LICENSE.txt
           curl -fsSL --retry 3 https://raw.githubusercontent.com/godotengine/godot/4.4.1-stable/COPYRIGHT.txt -o build/GODOT-COPYRIGHT.txt
           zip -j CELL-Windows-x64.zip build/*
+          test -s build/CellPixel.gd && test -s build/CELL-FONT-LICENSE.txt
           unzip -t CELL-Windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
@@ -143,6 +144,6 @@ jobs:
       - run: |
           tag="$GITHUB_REF_NAME"
           if [[ "$GITHUB_REF_TYPE" == branch ]]; then tag="v0.4.$GITHUB_RUN_NUMBER"; fi
-          gh release create "$tag" CELL-Windows-x64.zip CELL-Screenshots.zip screenshots/CELL-UI.png screenshots/15-Aim.png screenshots/16-Green.png CELL-World.zip screenshots/World-map.png screenshots/World-5.png screenshots/World-gate.png screenshots/World-fx.png --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CELL $tag" --notes "Windows x64 • Распакуйте CELL-Windows-x64.zip и запустите CELL.exe. Выберите «Открытый мир». M — карта, S и W — шахты, E — заряд."
+          gh release create "$tag" CELL-Windows-x64.zip CELL-Screenshots.zip screenshots/CELL-UI.png screenshots/15-Aim.png screenshots/16-Green.png CELL-World.zip screenshots/World-map.png screenshots/World-5.png screenshots/World-gate.png screenshots/World-fx.png --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CELL $tag • World Architecture 2.0" --notes "Windows x64 • Распакуйте CELL-Windows-x64.zip и запустите CELL.exe. Выберите «Новая игра» или «Продолжить». M — карта, S и W — шахты, E — заряд."
         env:
           GH_TOKEN: ${{ github.token }}

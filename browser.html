@@ -3809,7 +3809,7 @@ const action=pointer_click(button,...cursor(e));if(action){mouseButtons[e.button
 };
 window.addEventListener('pointerup',e=>{const action=mouseButtons[e.button];if(action){held[action]=false;delete mouseButtons[e.button]}});
 cv.addEventListener('wheel',e=>{if(mode==='play'){e.preventDefault();pressed.dash=true}}, {passive:false});
-for(let [k,s] of Object.entries({left:'◀',right:'▶',up:'↑',down:'↓',ok:'Enter',jump:'Прыжок',hit:'Удар',shoot:'Выстрел',eat:'Захват',shop:'Узел',inventory:'Инвентарь',map:'Карта',dash:'Рывок',esc:'Esc',book:'Атлас',full:'⛶'})){
+for(let [k,s] of Object.entries({left:'◀',right:'▶',up:'↑',down:'↓',ok:'Enter',jump:'Прыжок',hit:'Удар',charge:'Заряд',parry:'Парирование',shoot:'Выстрел',eat:'Захват',shop:'Узел',inventory:'Инвентарь',map:'Карта',dash:'Рывок',esc:'Esc',book:'Атлас',full:'⛶'})){
 let b=document.createElement('button');b.textContent=s;document.querySelector('nav').append(b);
 b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);press(k)};b.onlostpointercapture=b.onpointercancel=b.onpointerup=()=>held[k]=false;b.oncontextmenu=e=>e.preventDefault()}
 try{
