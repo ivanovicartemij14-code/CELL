@@ -19,7 +19,7 @@
 
 ## Сборка
 
-Godot 4.4.1 standard, GDScript, Compatibility, 640×360. В Actions выберите CELL Windows x64 и Run workflow либо отправьте изменения в main. После успешной сборки скачайте артефакт CELL-Windows-x64. Теги v* запускают публикацию релиза после проверки на Windows.
+Godot 4.4.1 standard, GDScript, Compatibility, 640×360. В Actions выберите CELL Windows x64 и Run workflow либо отправьте изменения в main. После успешной сборки скачайте артефакт CELL-Windows-x64. После успешной проверки на Windows изменения в main и теги v* публикуют [релиз](https://github.com/ivanovicartemij14-code/CELL/releases/latest). Для диагностики откройте [журнал сборки](https://github.com/ivanovicartemij14-code/CELL/actions).
 
 Команды для разработчика с установленными шаблонами Godot 4.4.1
 
