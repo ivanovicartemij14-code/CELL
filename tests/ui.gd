@@ -154,5 +154,7 @@ func run():
         await RenderingServer.frame_post_draw
         assert(root.get_texture().get_image().get_size()==Vector2i(640,360))
         print("CELL_VIEWPORT ",root.size)
+    gallery.resize(1440,1080,Image.INTERPOLATE_LANCZOS)
+    gallery.save_jpg("/tmp/cell-review.jpg",0.86)
     print("CELL_UI_OK")
     quit()

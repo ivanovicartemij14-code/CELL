@@ -67,8 +67,7 @@ jobs:
             screenshots/CELL-UI.png
       - name: Review image
         run: |
-          convert screenshots/CELL-UI.png -resize 960x720 -colors 128 /tmp/review.png
-          base64 -w 2000 /tmp/review.png | sed 's/^/FRAME: /'
+          base64 -w 2000 /tmp/cell-review.jpg | sed 's/^/FRAME: /'
       - name: Export and package
         run: |
           set -euo pipefail
