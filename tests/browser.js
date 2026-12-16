@@ -1336,6 +1336,17 @@ if(expedition){
 e.x += arena_x-42;
 }
 e.y = 222+cos(age*0.04)*32;
+if(roaming){
+e.x = wx(region)+906+sin(age*0.018)*184;
+e.y = wy(region)+336+cos(age*0.04)*84;
+if(region==4){
+e.y = wy(region)+419-abs(sin(age*0.025))*72;
+}
+else if(region==5){
+e.x = wx(region)+893+sin(age*0.032)*223;
+e.y = wy(region)+245+sin(age*0.064)*152;
+}
+}
 }
 let dx = e.x-px;
 let dy = e.y-py+12;
@@ -1353,12 +1364,24 @@ e.cool = 115-branch*23;
 }
 if(e.k == 3){
 e.cool = 115-16*phase;
-if(phase > 1){
+if(roaming && region==4){
+for(let side of [-1,1]){
+shots.push([e.x,wy(region)+447,side*3.1,0]);
+}
+e.cool = 99;
+}
+else if(roaming && region==5){
+for(let n of range(5)){
+shots.push([wx(region)+600+n*134,wy(region)+107,0,2.4]);
+}
+e.cool = 112;
+}
+else if(phase > 1){
 for(let j of range(phase*3)){
 fire(e,age*0.05+j*6.283185/(phase*3),1.45);
 }
 }
-if(phase == 3 && (!expedition || age%3==0)){
+if(!roaming && phase == 3 && (!expedition || age%3==0)){
 gems.push([e.x,265]);
 }
 }
@@ -1418,6 +1441,14 @@ tell("Серия ×2 • +1 HP и полный ATP");
 }
 }
 if(e.k==3){
+if(roaming){
+boss = false;
+shots = [];
+evolve(region);
+if(region!=6){
+return;
+}
+}
 mode = "win";
 tone(1245,0.7);
 return;
@@ -1574,7 +1605,10 @@ vx = 0;
 }
 }
 px = next_x;
-if(boss){
+if(roaming && boss){
+px = clamp(px,wx(region)+534,wx(region)+1256);
+}
+else if(boss){
 px = max(px,arena_x+12);
 }
 }
@@ -1732,7 +1766,7 @@ update_game();
 if(roaming && mode=="play"){
 animate_cell(was_grounded,fall_speed,facing_before);
 }
-if(old_room!=room || old_zone!=zone || old_mode!=mode || abs(px-prev_x)>14 || abs(py-prev_y)>16){
+if(old_room!=room || (old_zone!=zone && !roaming) || old_mode!=mode || abs(px-prev_x)>14 || abs(py-prev_y)>16){
 prev_x = px;
 prev_y = py;
 trail = [];
@@ -2072,6 +2106,12 @@ let x = e.ox+(e.x-e.ox)*blend;
 let y = e.oy+(e.y-e.oy)*blend;
 let tm = clock_fx+e.home;
 let c = [red,"60bdff","cf7aff","ff365c"][e.k];
+if(roaming){
+c = hues[region];
+if(e.k==3 && region==6){
+c = red;
+}
+}
 let dark = ["631139","183068","48155b","510d2a"][e.k];
 if(e.hp==1 && e.k!=3){
 c = gold;
@@ -2086,8 +2126,15 @@ r = 30;
 }
 halo(x,y,r*2,c);
 if(e.k==3){
-for(let i of range(12)){
-let a = i*0.523599+tm*0.011*phase;
+let arms = 12;
+if(roaming && region==4){
+arms = 6;
+}
+if(roaming && region==5){
+arms = 4;
+}
+for(let i of range(arms)){
+let a = i*6.283185/arms+tm*0.011*phase;
 for(let j of range(8)){
 let b = a+sin(tm*0.071+i+j*0.45)*j*0.029;
 let d = 22+j*3+sin(tm*0.056+i)*3;
@@ -2097,6 +2144,19 @@ disc(tx,ty,7-j*0.72,dark);
 disc(tx,ty-1,5.3-j*0.57,c);
 if(j==7){
 disc(tx,ty,2,gold);
+}
+}
+}
+if(roaming && region==4){
+for(let n of range(8)){
+let rotor = tm*0.033+n*0.7854;
+box(x+cos(rotor)*39-6,y+sin(rotor)*39-6,13,13,gold);
+}
+}
+if(roaming && region==5){
+for(let n of range(5)){
+for(let k of range(9)){
+disc(x-20+n*10+sin(tm*0.09+k*0.7)*7,y+24+k*6,5-k*0.48,c);
 }
 }
 }
@@ -2329,11 +2389,12 @@ box(tx-8+i*2,ty+20,1,3,color);
 }
 function world(){
 if(roaming){
+clip_y = camera_y;
 layer(1.0,-camera_y,1.0);
 }
 draw_offset = camera_x;
 for(let t of tiles){
-if(visible_x(t[0]+t[2]*0.5,t[2]*0.5+16)){
+if(t[1]>camera_y-60 && t[1]<camera_y+380 && visible_x(t[0]+t[2]*0.5,t[2]*0.5+16)){
 bake_tissue(t);
 }
 }
@@ -2430,6 +2491,7 @@ break;
 box(p[0]-p[2]*(1-blend),p[1]-p[3]*(1-blend),2,2,p[5]);
 }
 targeting();
+clip_y = 0.0;
 if(roaming){
 layer(1.0,0.0,1.0);
 }
@@ -2781,7 +2843,7 @@ if(boss && foes.length>0){
 for(let e of foes){
 if(e.k==3){
 plate(193,51,254,26,"1b1326","772d47");
-label_at(320,64,"OMEGA    /    ФАЗА "+str(phase),milk,10);
+label_at(320,64,guardian_name()+"    /    ФАЗА "+str(phase),milk,10);
 box(200,68,240,4,"43162c");
 box(200,68,max(0,e.hp)*10,4,red);
 }
@@ -3003,6 +3065,7 @@ layer(1.0,0.0,1.0);
 }
 let roaming = false;
 let camera_y = 0.0;
+let clip_y = 0.0;
 let region = 0;
 let anchor = 0;
 let discovered = [0];
@@ -3151,8 +3214,17 @@ foes[foes.length-1].uid = uid;
 }
 tiles.push([x+secret_x[i]-60,y+119,120]);
 if(slain.indexOf(i*100+80)<0){
+let reused = false;
+for(let e of prev_foes){
+if(e.k!=3 && e.uid==i*100+80){
+foes.push(e);
+reused = true;
+}
+}
+if(!reused){
 spawn(i%3,[x+600,y+462,132]);
 foes[foes.length-1].uid = i*100+80;
+}
 }
 }
 for(let e of prev_foes){
@@ -3252,10 +3324,26 @@ tell("Узел синхронизирован • M карта");
 }
 stream_chunks();
 let local = px-wx(region);
+if(region>=4 && genes.indexOf(region)<0 && !boss && local>=560){
+boss = true;
+shots = [];
+age = 0;
+spawn(3,[wx(region)+790,wy(region)+440,120]);
+let guardian = foes[foes.length-1];
+guardian.x = wx(region)+935;
+guardian.y = wy(region)+327;
+guardian.ox = guardian.x;
+guardian.oy = guardian.y;
+guardian.base = guardian.y;
+guardian.home = guardian.x;
+guardian.cool = 80;
+guardian.hp = 16+(region-4)*4;
+tell(guardian_name()+"   •   F отражает снаряды");
+}
 if(region==5){
 vy = min(vy,5.5);
 }
-if(region==2 && local>730 && local<825 && ground && tap("jump")){
+if(region==2 && local>730 && local<825 && vy<0 && tap("jump")){
 vy = -12;
 }
 if(region==3 && genes.indexOf(3)>=0){
@@ -3523,6 +3611,20 @@ box(sx-56+n*10,y+52,6,63,c+"42");
 }
 fleck(sx,y+90,5,gold);
 }
+if(boss && i==region){
+for(let edge of [x+522,x+1268]){
+box(edge-4,y,8,462,"ff426588");
+for(let n of range(30)){
+disc(edge+sin(n+clock_fx*0.13)*4,y+12+n*15,3,red);
+}
+}
+}
+if(visible_x(x+343,143)){
+box(x+342,y+416,3,46,c);
+plate(x+223,y+381,240,37,"061728",c);
+label_at(x+343,y+395,records[i],milk,10);
+label_at(x+343,y+410,clues[i],c,10);
+}
 let east = region_at(x+chunk_w,y);
 if(east<0 || !accessible(east)){
 if(visible_x(x+chunk_w,100)){
@@ -3586,7 +3688,21 @@ for(let k of range(12)){
 let a = k*0.524+tm;
 let radius = 37+sin(tm*3)*6;
 disc(x+cos(a)*radius,y+sin(a)*radius,6,c+"52");
-}}}}
+}
+}
+}
+}
+let records = ["Лог 01 • Последний сигнал снаружи","Лог 02 • CELL выращена из OMEGA","Лог 03 • Штамм помнит хозяина","Лог 04 • Стоки несут споры к реактору","Лог 05 • Жар запечатал нижний шлюз","Лог 06 • В темноте слышен пульс","Лог 07 • Разорвите петлю заражения"];
+let clues = ["Ген наверху • S у узла ведёт вниз","Найдите рывок на левой башне","Ищите регенерацию среди спор","Фильтр на третьем уступе","Прыгайте через волну по полу","Смотрите вверх перед залпом","Зажмите E и отпустите для удара"];
+function guardian_name(){
+if(roaming && region==4){
+return "ГЕЛИОС";
+}
+if(roaming && region==5){
+return "МЕДУЗА";
+}
+return "OMEGA";
+}
 function checks(){let tests=[];function check(flag,name){if(!flag)throw Error(name);tests.push(name)}
 pressed={ok:1};update_game();check(mode==='play'&&saved.length===7,'start')
 pressed={esc:1};update_game();check(mode==='pause','pause')
