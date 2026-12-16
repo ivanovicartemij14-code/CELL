@@ -220,6 +220,11 @@ func _ready():
             if prefs.get_value("display","fullscreen",false):
                 screen()
         apply_display()
+        if DisplayServer.get_name()!="headless":
+            for root_note in [110.0,82.407,130.81,98.0]:
+                cached_sound(root_note,1.14)
+                for multiplier in [2,3,4,6,4.7568]:
+                    cached_sound(root_note*multiplier,0.48)
 
 func save_preferences():
     if testing or save_path!="user://cell01.save":
@@ -324,6 +329,10 @@ func screen():
 func tone(freq,seconds):
     if testing or volume==0 or DisplayServer.get_name()=="headless":
         return
+    var wav = cached_sound(freq,seconds)
+    play_voice(wav)
+
+func cached_sound(freq,seconds):
     var key = str(freq)+"/"+str(seconds)
     if not bank.has(key):
         var wav = AudioStreamWAV.new()
@@ -338,6 +347,9 @@ func tone(freq,seconds):
             data.encode_s16(i*2,int(6500*env*(sin(a)+0.26*sin(2.01*a)+0.12*sin(3*a))))
         wav.data = data
         bank[key] = wav
+    return bank[key]
+
+func play_voice(wav):
     var player: AudioStreamPlayer
     for voice in voice_pool:
         if not voice.playing:
@@ -350,7 +362,7 @@ func tone(freq,seconds):
         add_child(player)
         voice_pool.append(player)
     player.volume_db = linear_to_db(volume*0.16)
-    player.stream = bank[key]
+    player.stream = wav
     player.play()
 
 func _exit_tree():
@@ -1228,6 +1240,7 @@ func panel_input():
         choice = (choice+1)%items.size()
     if mode=="graphics":
         if tap("ok") or tap("left") or tap("right"):
+            ui_idle = 0.0
             change_graphics(choice,-1 if tap("left") else 1)
         return
     var adjust = mode=="settings" and choice<3 and (tap("left") or tap("right"))
