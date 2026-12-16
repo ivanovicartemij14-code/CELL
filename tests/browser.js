@@ -68,7 +68,7 @@ if(k == 3){
 x = 440;
 y = 243;
 }
-foes.push({"k":k,"x":x,"y":y,"home":x,"base":y,"span":t[2]*0.5-11,"hp":life,"cool":75,"flash":0,"dir":1});
+foes.push({"k":k,"x":x,"y":y,"ox":x,"oy":y,"home":x,"base":y,"span":t[2]*0.5-11,"hp":life,"cool":75,"flash":0,"dir":1});
 }
 function checkpoint(){
 saved = [zone,room,cells,lost,stamp];
@@ -544,11 +544,9 @@ switch_to("menu");
 }
 }
 }
-let hero = ["    aa    a  ","   abba  ab  ","  abbbbaabca "," abbbbbbbbca ","abbbdddddbbca","abbddbddbdcca","acbddbddbdcca"," acbdddddcca "," accbbbbccca ","  acceeecca  ","   aeeeeea   "];
 let crawler = [" a  a   a  a "," ba acaca ab ","  abbbbbcba  "," abdddddddca ","abddbdbdbddca"," accddddccca ","  aacccccaa  "," aa a   a aa "];
 let wing = ["a    a a    a","ab  abbba  ba","acbabbbbabcca"," accbdddcbca ","  acbdbdccca ","   acdddcca  ","   aacccaa   ","  a  aca  a  "];
 let pod = ["     aaa     ","    abbba    ","  aabbcbbaa  "," abbccccc b a"," abdddbddcca "," acdddddddca ","  accbbbcca  ","  aacccccaa  "," aa  aca  aa "];
-let omega = ["  a    a    a  ","  ab  aba  ba  ","  acabbcbbaca  "," aabcccccccbaa ","abccbbbbbbbccba"," accbdddddbcca ","  acddbdbddca  ","abccddbdbddccba"," accbdddddbcca "," aacccbbbcccaa ","ab aacccccaa ba","  ab  aca  ba  ","  a  a   a  a  "];
 let aqua = "66ffe3";
 let milk = "ecfff6";
 let gold = "ffda79";
@@ -565,92 +563,373 @@ box(x+((i-int(row.length/2))*f)*s,y+j*s,s,s,palette[v]);
 }
 }
 }
+let prev_x = 52.0;
+let prev_y = 285.0;
+let stride = 0.0;
+let compression = 0.0;
+let blend = 1.0;
+let clock_fx = 0.0;
+let draw_x = 52.0;
+let draw_y = 285.0;
+let trail = [];
+let hero_shell = ["     bbbbb     ","   bbcccccbba  ","  bccddcccccae "," bcddcccccccabe"," bccaaaaaaaaabe","bcaafffffffffae","bcaafffffffffae","bcaafffffffffae","ebcaafffffffaee"," ebbaaaaaaabee ","  eeabbbbbbee  ","    eeeeeee    "];
+function motion_step(){
+let old_zone = zone;
+let old_room = room;
+let was_grounded = ground;
+let old_mode = mode;
+prev_x = px;
+prev_y = py;
+for(let e of foes){
+e.ox = e.x;
+e.oy = e.y;
+}
+update_game();
+if(old_room!=room || old_zone!=zone || old_mode!=mode || abs(px-prev_x)>14 || abs(py-prev_y)>16){
+prev_x = px;
+prev_y = py;
+trail = [];
+compression = 0;
+}
+if(mode=="play"){
+compression *= 0.78;
+if(!was_grounded && ground){
+compression = 1.0;
+}
+if(ground){
+stride += abs(px-prev_x)*0.13;
+}
+if(burst>0){
+trail.push([px,py,8]);
+}
+for(let i of range(trail.length-1,-1,-1)){
+trail[i][2] -= 1;
+if(trail[i][2]<=0){
+trail.splice(i,1);
+}
+}
+}
+}
+function interpolate_frame(fraction){
+blend = clamp(fraction,0.0,1.0);
+if(mode!="play"){
+blend = 1.0;
+}
+draw_x = prev_x+(px-prev_x)*blend;
+draw_y = prev_y+(py-prev_y)*blend;
+clock_fx = tick+fraction;
+}
+function fleck(x,y,r,c){
+box(x-r,y,r*2+1,1,c);
+box(x,y-r,1,r*2+1,c);
+box(x-1,y-1,3,3,c);
+}
 function halo(x,y,r,c){
 if(detail>0){
-disc(x,y,r,c+"0d");
-disc(x,y,r*0.68,c+"15");
+for(let i of range(1,8)){
+disc(x,y,r*i/7.0,c+"09");
 }
-disc(x,y,r*0.39,c+"22");
+}
+disc(x,y,r*0.34,c+"18");
 }
 function backdrop(){
-let sky = ["130f23","071426","180b20"][zone];
-let vein = ["972f59","16647b","a62547"][zone];
-let pink = ["fb6474","3fe3c7","ff435c"][zone];
+let sky = ["150f29","051729","190d24"][zone];
+let tone_mid = ["68204b","095062","781936"][zone];
+let lit = ["ff846f","5cffdc","ff435c"][zone];
+let shadow = ["130f23","041429","130b1b"][zone];
+let shift = draw_x*0.09;
+let tm = clock_fx*0.012;
 box(0,0,640,360,sky);
-for(let i of range(13)){
-let x = (i*197+533+room*31-int(px*0.06))%820-80;
-let y = (i*103+zone*43)%360;
-disc(x,y,82,vein+"21");
-disc(x,y,74,sky+"66");
-disc(x+14,y+3,33,vein+"18");
+for(let i of range(10)){
+disc(365-shift,95,395-i*34,tone_mid+"32");
 }
-for(let j of range(3)){
-for(let i of range(0,690,6)){
-let x = i-21-int(px*0.16)%20;
-let y = 55+j*136+sin((i+room*51+int(px*0.16))*0.013+j)*49;
-disc(x,y,13-j*3,vein+"27");
-disc(x,y-6,3,pink+"10");
+for(let j of range(8)){
+let x = (113*j+room*51+808-int(shift))%800-72;
+let y = (j*131+zone*17)%260+30;
+let r = 30+(j*31)%53;
+disc(x,y,r,lit+"13");
+disc(x+2,y+3,r-3,shadow+"b0");
+disc(x+6,y-2,r-9,tone_mid+"51");
+disc(x+11,y-6,r*0.39,shadow+"68");
+if(detail>0){
+for(let n of range(12)){
+let a = j+n*2.4+tm*0.09;
+disc(x+cos(a)*r*0.81,y+sin(a)*r*0.81,1+n%4,lit+"23");
 }
 }
-for(let i of range(32+detail*34)){
-let x = (i*107+820-int(px*0.22)+int(tick*0.12))%710-35;
-let y = (i*83+zone*13+int(tick*0.08))%390-15;
-if(i%7==0){
-disc(x,y,12,vein+"9f");
-disc(x,y-2,9,pink+"4c");
-disc(x+1,y-2,6,sky+"ab");
-box(x-6,y-9,7,2,pink+"88");
+}
+for(let j of range(5)){
+let seed = room*17+j*97;
+for(let i of range(-14,177)){
+let x = i*4-shift*1.6+43;
+let y = j*85+23*sin(i*0.07+seed)+16*sin(i*0.031+tm*0.2+j);
+let w = 3.0+2.7*sin(i*0.13+j);
+box(x,y,4,9+w,shadow+"80");
+box(x,y,5,2,lit+"32");
+if(detail>0 && i%7==0){
+disc(x+2,y+4,2,lit+"30");
+}
+}
+}
+if(detail>0){
+for(let j of range(8)){
+let sx = j*103-58-shift*1.9;
+for(let i of range(12)){
+box(sx-i*3,0,4,270-i*12,lit+"05");
+}
+}
+}
+for(let i of range(27+detail*39)){
+let x = (i*107+810-draw_x*0.24+clock_fx*(0.11+0.07*(i%4)));
+x -= int(x/730)*730+40;
+let y = (i*83+zone*13)%335+sin(tm+i)*12;
+if(i%8==0){
+disc(x,y,10,tone_mid);
+disc(x-1,y-2,8,lit+"60");
+disc(x+1,y-1,6,shadow+"ae");
+box(x-5,y-8,6,2,lit+"99");
 }
 else{
-box(x,y,1+i%3,1+i%3,pink+"83");
+box(x,y,1+i%2,1+i%2,lit+"9a");
 }
 }
-for(let i of range(41)){
-let h = 16+sin(i*0.72)*8+cos(i*0.36)*9;
-disc(i*16,357-h*0.35,h,vein);
-disc(i*16,362-h*0.35,h,sky);
-box(i*16-3,355-h*1.35,6,2,pink);
+for(let i of range(44)){
+let x = i*16-14;
+let h = 22+sin(i*0.71)*10+cos(i*0.35)*8;
+disc(x,363-h*0.4,h,tone_mid);
+disc(x,367-h*0.4,h,shadow);
+if(detail>0){
+for(let j of range(7)){
+box(x+sin(i+j*0.35+tm)*3,352-h*1.26-j*2,2,3,tone_mid);
+}
+disc(x+sin(i+2.1+tm)*3,340-h*1.26,2,lit+"88");
+}
+let cap = 9+sin(i*0.4+room)*8;
+disc(x,20,cap+6,shadow);
 }
 }
 function tissue(t){
 let x = t[0];
 let y = t[1];
 let w = t[2];
-let c = ["983f63","25617a","9f334e"][zone];
-let rim = ["ff997e","5aefda","ff576c"][zone];
-for(let i of range(6,w,12)){
-let h = 8+int(5*sin(i*31+x));
-disc(x+i,y+h,9,"351932");
-disc(x+i,y+7,8,c);
-disc(x+i-1,y+7,5,"33153188");
-box(x+i-4,y+2,6,2,rim+"a0");
-if(i%36==6){
-box(x+i,y+12,2,h+6,c);
-disc(x+i+1,y+h+18,3,c);
+let c = ["aa4062","1c7685","a32c50"][zone];
+let rim = ["ffab84","76ffe1","ff705f"][zone];
+let shade = ["461d44","0c314d","501337"][zone];
+let base = ["21132f","071e37","250d27"][zone];
+box(x+2,y+4,w-4,12,base);
+for(let i of range(5,w,10)){
+let h = 7+int(4*sin(i*31+x)+3*cos(i*0.13));
+let tx = x+i;
+disc(tx,y+8+h,6,base);
+disc(tx,y+5+h,5,shade);
+if(i%30==5){
+let length_fx = 6+int(4*sin(i*1.8));
+for(let j of range(length_fx)){
+let tx2 = tx+sin(i+clock_fx*0.038+j*0.3)*j*0.39;
+box(tx2,y+11+h+j*2,2,3,shade);
+if(j==length_fx-1){
+disc(tx2+1,y+13+h+j*2,2,c);
 }
 }
-box(x,y,w,2,rim);
-box(x+1,y,w-2,1,milk+"a9");
+}
+disc(tx,y+7,6,shade);
+disc(tx-1,y+6,5,c);
+disc(tx,y+7,3,shade);
+box(tx-3,y+3,4,1,rim);
+box(tx+2,y+9,1,1,rim);
+}
+box(x,y,w,3,rim);
+box(x+1,y,w-2,1,milk);
+box(x,y+3,w,2,c+"88");
+for(let i of range(3,w-4,7)){
+box(x+i,y+2,3,1,milk+"a8");
+if(i%5==0){
+box(x+i,y-2,2,2,rim);
+box(x+i+4,y-4,1,4,c);
+}
+}
 }
 function avatar(x,y,s){
-let bounce = 0;
-if(ground && abs(vx)>0.2){
-bounce = int(sin(tick*0.55)*2);
-}
-halo(x,y-6*s,21*s,aqua);
-for(let i of range(2)){
-let foot = (2*i-1);
-let fy = y-2*s+bounce*foot;
+let tm = clock_fx;
+let run = min(1.0,abs(vx)/3.1);
+let tilt = clamp(vx*0.26,-1.7,1.7);
+let pulse = sin(tm*0.069)*0.46;
+let step_fx = stride-(1-blend)*abs(px-prev_x)*0.13;
+let lift = abs(sin(step_fx))*1.35*run;
+let squash = compression*0.28;
+let f = face;
 if(!ground){
-fy = y-3*s+foot;
+lift = 0;
+squash = -abs(vy)*0.011;
 }
-box(x+foot*3*s-s,fy,2*s,2*s,aqua);
+if(burst>0){
+squash = 0.22;
 }
-sprite(hero,x,y-13*s+abs(bounce),s,face,[aqua,milk,"70cbd9","0b3049","418aaa"]);
-if(swing>=14){
-for(let i of range(-12,13)){
-box(x+face*(46-i*i*0.14),y-13+i*2,5,3,milk);
-box(x+face*(39-i*i*0.14),y-13+i*2,5,3,aqua+"77");
+if(s>2){
+run = 0;
+tilt = 0;
+lift = 0;
+squash = 0;
+f = 1;
+}
+let hx = x+tilt*s;
+let hy = y-(8.0+lift+pulse-4*squash)*s;
+halo(hx,hy,22*s,"21ffe5");
+for(let k of range(2)){
+let side = k*2-1;
+let foot_x = x+side*(2.5+sin(step_fx)*2.1*run)*s;
+let foot_y = y-s-max(0.0,cos(step_fx)*side)*run*2.6*s;
+if(!ground || s>2){
+foot_y = y-s*(1.9+side*0.9+sin(tm*0.1+k)*0.45);
+}
+disc(foot_x,foot_y,1.45*s,"207ca0");
+disc(foot_x,foot_y-0.44*s,s,"94ffe6");
+for(let j of range(12)){
+let q = j/11.0;
+let tx = hx-f*s*(3+q*(5+run*5+k*2));
+let ty = hy+s*(3+k+q*(2+sin(q*4-tm*0.19+k)*1.6-run*3));
+disc(tx,ty,s*(1.55-q),"21a4bf");
+box(tx,ty-s*0.7,s,s,aqua);
+}
+for(let j of range(5)){
+let tx = hx+s*(side*(3+j*0.48)+sin(tm*0.10+k)*j*0.22-tilt*j*0.35);
+let ty = hy-s*(4.5+j*0.9);
+disc(tx,ty,s*0.63,"50d6cd");
+if(j==4){
+disc(tx,ty,s*1.2,aqua);
+box(tx-s*0.5,ty-s*0.6,s,s,milk);
+}
+}
+}
+let colors = ["8cecdc","d6ffef","effffd","ffffff","2697b3","09203a"];
+let sx = s*(1+squash*0.65);
+let sy = s*(1-squash);
+for(let j of range(12)){
+let row = hero_shell[j];
+for(let i of range(15)){
+let v = "abcdef".indexOf(row[i]);
+if(v>=0){
+let ax = hx+(i-7)*sx+(5-j)*tilt*0.26;
+let ay = hy+(j-6)*sy;
+box(ax-sx*0.5,ay,sx,sy,colors[v]);
+}
+}
+}
+let blink = 2.25;
+if(int(tm+75)%209<6){
+blink = 0.65;
+}
+for(let side of range(-1,2,2)){
+let eye_x = hx+(side*2.2+0.46*f)*sx;
+box(eye_x-0.65*s,hy+sy*(0.96-blink*0.5),1.35*s,blink*sy,aqua);
+box(eye_x-0.65*s,hy+sy*(0.96-blink*0.5),s,s*0.72,milk);
+}
+if(swing>=10 && s==2){
+let prog = clamp((21-swing+blend)/12.0,0.0,1.0);
+let arc = -1.52+prog*3.35;
+for(let i of range(27)){
+let a = arc-i*0.064;
+let radius = 47-i*0.45;
+let ax = hx+face*cos(a)*radius;
+let ay = hy+sin(a)*radius*0.72;
+disc(ax,ay,5-i*0.16,"51e9ee66");
+disc(ax,ay,3-i*0.09,milk);
+if(i==0){
+fleck(ax,ay,6,milk);
+}
+}
+}
+}
+function creature(e){
+let x = e.ox+(e.x-e.ox)*blend;
+let y = e.oy+(e.y-e.oy)*blend;
+let tm = clock_fx+e.home;
+let c = [red,"60bdff","cf7aff","ff365c"][e.k];
+let dark = ["631139","183068","48155b","510d2a"][e.k];
+if(e.hp==1 && e.k!=3){
+c = gold;
+label_at(x,y-20,"K",gold,10);
+}
+if(e.flash>6){
+c = milk;
+}
+let r = 11;
+if(e.k==3){
+r = 30;
+}
+halo(x,y,r*2,c);
+if(e.k==3){
+for(let i of range(12)){
+let a = i*0.523599+tm*0.011*phase;
+for(let j of range(8)){
+let b = a+sin(tm*0.071+i+j*0.45)*j*0.029;
+let d = 22+j*3+sin(tm*0.056+i)*3;
+let tx = x+cos(b)*d;
+let ty = y+sin(b)*d;
+disc(tx,ty,7-j*0.72,dark);
+disc(tx,ty-1,5.3-j*0.57,c);
+if(j==7){
+disc(tx,ty,2,gold);
+}
+}
+}
+disc(x,y,34,dark);
+disc(x,y,31,c);
+disc(x,y,28,"82153f");
+for(let i of range(14)){
+let a = i*0.4488-tm*0.018;
+let tx = x+cos(a)*24;
+let ty = y+sin(a)*24;
+disc(tx,ty,6,dark);
+disc(tx,ty-1,4,c);
+box(tx-2,ty-4,3,2,"ffb586");
+}
+disc(x,y,20,"220c2a");
+let iris_x = x+clamp((draw_x-x)*0.075,-7,7);
+let iris_y = y+clamp((draw_y-12-y)*0.08,-7,7);
+disc(iris_x,iris_y,13+sin(tm*0.11),c);
+disc(iris_x,iris_y,10,gold);
+disc(iris_x,iris_y,7,"260e2d");
+box(iris_x-2,iris_y-8,4,16,"260e2d");
+disc(iris_x-5,iris_y-5,3,milk);
+box(195,48,252,4,"441931");
+box(195,48,e.hp*10.5,4,red);
+label_at(320,44,"OMEGA   /   ФАЗА "+str(phase),milk,10);
+}
+else{
+for(let side of range(-1,2,2)){
+for(let j of range(7)){
+let tx = x+side*(6+j*1.6);
+let ty = y;
+if(e.k==0){
+ty += 4+j+sin(tm*0.3+side)*2;
+tx -= side*abs(3-j);
+}
+else if(e.k==1){
+ty -= 1+j*(1.1+sin(tm*0.39)*1.5);
+}
+else{
+ty -= j*1.7;
+tx += sin(tm*0.16+j*0.4)*2;
+}
+disc(tx,ty,4-j*0.42,dark);
+disc(tx,ty-1,3-j*0.34,c);
+}
+}
+disc(x,y,11,dark);
+disc(x,y-1,10,c);
+disc(x,y,8,dark);
+let rows = [crawler,wing,pod][e.k];
+sprite(rows,x,y-8+sin(tm*0.16),2,1,[c,"fff0bd",dark,"200e2a",c]);
+for(let j of range(e.hp)){
+box(x-6+j*4,y+14,3,2,c);
+}
+}
+if(e.cool<24 && e.k>0){
+let d = r+3+e.cool*0.72;
+for(let i of range(14)){
+let a = i*0.4488+tm*0.09;
+box(x+cos(a)*d,y+sin(a)*d,2,2,gold);
 }
 }
 }
@@ -663,61 +942,56 @@ if(foes.length==0){
 gate = aqua;
 }
 halo(607,258,41,gate);
-for(let i of range(24)){
-disc(607+cos(i*0.262)*14,257+sin(i*0.262)*25,2,gate);
+for(let i of range(34)){
+let a = i*0.1848+clock_fx*0.025;
+disc(607+cos(a)*15,257+sin(a)*25,2+sin(a*3+clock_fx*0.09),gate);
 }
 label_at(607,262,">",gate,15);
 for(let g of gems){
-let y = g[1]+sin(tick*0.07)*3;
-halo(g[0],y,14,gold);
-box(g[0]-2,y-5,4,10,gold);
-box(g[0]-4,y-2,8,4,gold);
-box(g[0]-1,y-3,2,4,milk);
+let y = g[1]+sin(clock_fx*0.07+g[0])*3;
+halo(g[0],y,17,gold);
+let w = 1+abs(sin(clock_fx*0.055+g[0]))*3;
+for(let j of range(-5,6)){
+let width = w*(1-abs(j)*0.16);
+box(g[0]-width,y+j,width*2,1,gold);
+}
+box(g[0]-1,y-3,1,6,milk);
 }
 for(let e of foes){
-let c = [red,"60bdff","d173ff",red][e.k];
-let s = 2;
-if(e.k==3){
-s = 5;
-for(let i of range(10)){
-let a = i*0.628+age*0.016;
-disc(e.x+cos(a)*44,e.y+sin(a)*44,4,c);
-}
-}
-if(e.hp==1 && e.k!=3){
-c = gold;
-label_at(e.x,e.y-18,"K",gold,10);
-}
-if(e.flash>6){
-c = milk;
-}
-halo(e.x,e.y,s*13,c);
-if(e.cool<24 && e.k>0){
-disc(e.x,e.y,9+e.cool*0.5,"ffd87755");
-}
-let rows = [crawler,wing,pod,omega][e.k];
-sprite(rows,e.x,e.y-int(rows.length*s*0.5),s,1,[c,"fff0bd",c,"411438",c]);
-if(e.k!=3){
-for(let j of range(e.hp)){
-box(e.x-6+j*4,e.y+12,3,2,c);
-}
-}
-else{
-box(195,48,252,4,"441931");
-box(195,48,e.hp*10.5,4,red);
-label_at(320,44,"OMEGA   /   ФАЗА "+str(phase),milk,10);
-}
+creature(e);
 }
 for(let b of shots){
-halo(b[0],b[1],11,red);
-disc(b[0],b[1],5,red);
-disc(b[0],b[1],2,milk);
+let bx = b[0]-b[2]*(1-blend);
+let by = b[1]-b[3]*(1-blend);
+halo(bx,by,14,red);
+disc(bx-b[2]*2,by-b[3]*2,4,red+"66");
+disc(bx,by,5,red);
+disc(bx,by,2,milk);
 }
-if(mode!="dead" && (hurt<=0 || tick%6<4)){
-avatar(px,py,2);
+for(let p of trail){
+disc(p[0],p[1]-13,p[2]*1.7,aqua+"40");
+box(p[0]-8,p[1]-14,16,2,aqua+"8c");
+}
+if(mode!="dead"){
+if(hurt>0){
+disc(draw_x,draw_y-14,18,red+"42");
+}
+avatar(draw_x,draw_y,2);
+if(hurt>0){
+for(let i of range(16)){
+let a = clock_fx*0.042+i*0.3927;
+box(draw_x+cos(a)*17,draw_y-13+sin(a)*17,2,2,milk);
+}
+}
+}
+else if(death<26){
+for(let i of range(22)){
+let a = i*0.2856;
+disc(draw_x+cos(a)*death*1.6,draw_y-13+sin(a)*death*1.6,4-death*0.14,aqua);
+}
 }
 for(let p of sparks){
-box(p[0],p[1],2,2,p[5]);
+box(p[0]-p[2]*(1-blend),p[1]-p[3]*(1-blend),2,2,p[5]);
 }
 box(0,0,640,31,ink+"dd");
 for(let i of range(7)){
@@ -725,11 +999,20 @@ let c = "45314c";
 if(hp>i){
 c = red;
 }
-disc(17+13*i,10,5,c);
-box(14+13*i,7,3,2,"ffffff99");
+let x = 17+13*i;
+box(x-4,7,9,5,c);
+box(x-3,6,3,1,c);
+box(x+1,6,3,1,c);
+box(x-3,12,7,1,c);
+box(x-2,13,5,1,c);
+box(x-1,14,3,1,c);
+box(x-3,7,2,2,"ffffff99");
 }
 box(12,20,100,4,"2d3852");
 box(12,20,energy,4,aqua);
+for(let i of range(1,4)){
+box(12+25*i,20,1,4,ink);
+}
 label_at(133,26,"ATP",aqua,9);
 label_at(320,20,str(zone+1)+"   /   "+level_names[zone]+"     "+str(room+1)+" · "+str(routes[zone].length),milk,13);
 label_at(563,20,"◆  "+str(cells),gold,12);
@@ -773,9 +1056,9 @@ let x = 320;
 if(mode=="menu"){
 x = 192;
 halo(460,171,139,aqua);
-avatar(460,224+sin(tick*0.045)*6,8);
+avatar(460,236+sin(clock_fx*0.045)*6,8);
 for(let i of range(40)){
-let a = i*0.157+tick*0.003;
+let a = i*0.157+clock_fx*0.003;
 box(460+cos(a)*89,171+sin(a)*89,3,3,aqua+"70");
 }
 label_at(x,100,"C E L L",milk,54);

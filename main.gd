@@ -98,11 +98,15 @@ func label_at(x,y,s,c,n):
 
 func _physics_process(_dt):
     if not testing:
-        update_game()
+        motion_step()
         pressed.clear()
+
+func _process(_delta):
+    if not testing:
         queue_redraw()
 
 func _draw():
+    interpolate_frame(Engine.get_physics_interpolation_fraction())
     render_game()
 
 func check_run():
@@ -187,7 +191,7 @@ func replay():
             jump = ground and dy>44
         held = {"jump":not boss or jump,"hit":true,"left":dx< -8 or (face==1 and dx< -2),"right":dx>8 or (face==-1 and dx>2)}
         pressed = {"jump":jump,"eat":true,"dash":not ground and jumps==2 and vy>=-1 and abs(dx)>93 and not boss}
-        update_game()
+        motion_step()
     print("CELL_ROUTE_FAILED ",zone," ",room)
     return false
 
@@ -256,7 +260,7 @@ func spawn(k,t):
     if k == 3:
         x = 440
         y = 243
-    foes.append({"k":k,"x":x,"y":y,"home":x,"base":y,"span":t[2]*0.5-11,"hp":life,"cool":75,"flash":0,"dir":1})
+    foes.append({"k":k,"x":x,"y":y,"ox":x,"oy":y,"home":x,"base":y,"span":t[2]*0.5-11,"hp":life,"cool":75,"flash":0,"dir":1})
 
 func checkpoint():
     saved = [zone,room,cells,lost,stamp]
@@ -626,11 +630,9 @@ func update_game():
         else:
             switch_to("menu")
 
-var hero = ["    aa    a  ","   abba  ab  ","  abbbbaabca "," abbbbbbbbca ","abbbdddddbbca","abbddbddbdcca","acbddbddbdcca"," acbdddddcca "," accbbbbccca ","  acceeecca  ","   aeeeeea   "]
 var crawler = [" a  a   a  a "," ba acaca ab ","  abbbbbcba  "," abdddddddca ","abddbdbdbddca"," accddddccca ","  aacccccaa  "," aa a   a aa "]
 var wing = ["a    a a    a","ab  abbba  ba","acbabbbbabcca"," accbdddcbca ","  acbdbdccca ","   acdddcca  ","   aacccaa   ","  a  aca  a  "]
 var pod = ["     aaa     ","    abbba    ","  aabbcbbaa  "," abbccccc b a"," abdddbddcca "," acdddddddca ","  accbbbcca  ","  aacccccaa  "," aa  aca  aa "]
-var omega = ["  a    a    a  ","  ab  aba  ba  ","  acabbcbbaca  "," aabcccccccbaa ","abccbbbbbbbccba"," accbdddddbcca ","  acddbdbddca  ","abccddbdbddccba"," accbdddddbcca "," aacccbbbcccaa ","ab aacccccaa ba","  ab  aca  ba  ","  a  a   a  a  "]
 var aqua = "66ffe3"
 var milk = "ecfff6"
 var gold = "ffda79"
@@ -645,79 +647,310 @@ func sprite(rows,x,y,s,f,palette):
             if v>=0:
                 box(x+((i-int(row.length()/2))*f)*s,y+j*s,s,s,palette[v])
 
+var prev_x = 52.0
+var prev_y = 285.0
+var stride = 0.0
+var compression = 0.0
+var blend = 1.0
+var clock_fx = 0.0
+var draw_x = 52.0
+var draw_y = 285.0
+var trail = []
+var hero_shell = ["     bbbbb     ","   bbcccccbba  ","  bccddcccccae "," bcddcccccccabe"," bccaaaaaaaaabe","bcaafffffffffae","bcaafffffffffae","bcaafffffffffae","ebcaafffffffaee"," ebbaaaaaaabee ","  eeabbbbbbee  ","    eeeeeee    "]
+
+func motion_step():
+    var old_zone = zone
+    var old_room = room
+    var was_grounded = ground
+    var old_mode = mode
+    prev_x = px
+    prev_y = py
+    for e in foes:
+        e.ox = e.x
+        e.oy = e.y
+    update_game()
+    if old_room!=room or old_zone!=zone or old_mode!=mode or abs(px-prev_x)>14 or abs(py-prev_y)>16:
+        prev_x = px
+        prev_y = py
+        trail = []
+        compression = 0
+    if mode=="play":
+        compression *= 0.78
+        if not was_grounded and ground:
+            compression = 1.0
+        if ground:
+            stride += abs(px-prev_x)*0.13
+        if burst>0:
+            trail.append([px,py,8])
+        for i in range(trail.size()-1,-1,-1):
+            trail[i][2] -= 1
+            if trail[i][2]<=0:
+                trail.remove_at(i)
+
+func interpolate_frame(fraction):
+    blend = clamp(fraction,0.0,1.0)
+    if mode!="play":
+        blend = 1.0
+    draw_x = prev_x+(px-prev_x)*blend
+    draw_y = prev_y+(py-prev_y)*blend
+    clock_fx = tick+fraction
+
+func fleck(x,y,r,c):
+    box(x-r,y,r*2+1,1,c)
+    box(x,y-r,1,r*2+1,c)
+    box(x-1,y-1,3,3,c)
+
 func halo(x,y,r,c):
     if detail>0:
-        disc(x,y,r,c+"0d")
-        disc(x,y,r*0.68,c+"15")
-    disc(x,y,r*0.39,c+"22")
+        for i in range(1,8):
+            disc(x,y,r*i/7.0,c+"09")
+    disc(x,y,r*0.34,c+"18")
 
 func backdrop():
-    var sky = ["130f23","071426","180b20"][zone]
-    var vein = ["972f59","16647b","a62547"][zone]
-    var pink = ["fb6474","3fe3c7","ff435c"][zone]
+    var sky = ["150f29","051729","190d24"][zone]
+    var tone_mid = ["68204b","095062","781936"][zone]
+    var lit = ["ff846f","5cffdc","ff435c"][zone]
+    var shadow = ["130f23","041429","130b1b"][zone]
+    var shift = draw_x*0.09
+    var tm = clock_fx*0.012
     box(0,0,640,360,sky)
-    for i in range(13):
-        var x = (i*197+533+room*31-int(px*0.06))%820-80
-        var y = (i*103+zone*43)%360
-        disc(x,y,82,vein+"21")
-        disc(x,y,74,sky+"66")
-        disc(x+14,y+3,33,vein+"18")
-    for j in range(3):
-        for i in range(0,690,6):
-            var x = i-21-int(px*0.16)%20
-            var y = 55+j*136+sin((i+room*51+int(px*0.16))*0.013+j)*49
-            disc(x,y,13-j*3,vein+"27")
-            disc(x,y-6,3,pink+"10")
-    for i in range(32+detail*34):
-        var x = (i*107+820-int(px*0.22)+int(tick*0.12))%710-35
-        var y = (i*83+zone*13+int(tick*0.08))%390-15
-        if i%7==0:
-            disc(x,y,12,vein+"9f")
-            disc(x,y-2,9,pink+"4c")
-            disc(x+1,y-2,6,sky+"ab")
-            box(x-6,y-9,7,2,pink+"88")
+    for i in range(10):
+        disc(365-shift,95,395-i*34,tone_mid+"32")
+    for j in range(8):
+        var x = (113*j+room*51+808-int(shift))%800-72
+        var y = (j*131+zone*17)%260+30
+        var r = 30+(j*31)%53
+        disc(x,y,r,lit+"13")
+        disc(x+2,y+3,r-3,shadow+"b0")
+        disc(x+6,y-2,r-9,tone_mid+"51")
+        disc(x+11,y-6,r*0.39,shadow+"68")
+        if detail>0:
+            for n in range(12):
+                var a = j+n*2.4+tm*0.09
+                disc(x+cos(a)*r*0.81,y+sin(a)*r*0.81,1+n%4,lit+"23")
+    for j in range(5):
+        var seed = room*17+j*97
+        for i in range(-14,177):
+            var x = i*4-shift*1.6+43
+            var y = j*85+23*sin(i*0.07+seed)+16*sin(i*0.031+tm*0.2+j)
+            var w = 3.0+2.7*sin(i*0.13+j)
+            box(x,y,4,9+w,shadow+"80")
+            box(x,y,5,2,lit+"32")
+            if detail>0 and i%7==0:
+                disc(x+2,y+4,2,lit+"30")
+    if detail>0:
+        for j in range(8):
+            var sx = j*103-58-shift*1.9
+            for i in range(12):
+                box(sx-i*3,0,4,270-i*12,lit+"05")
+    for i in range(27+detail*39):
+        var x = (i*107+810-draw_x*0.24+clock_fx*(0.11+0.07*(i%4))) 
+        x -= int(x/730)*730+40
+        var y = (i*83+zone*13)%335+sin(tm+i)*12
+        if i%8==0:
+            disc(x,y,10,tone_mid)
+            disc(x-1,y-2,8,lit+"60")
+            disc(x+1,y-1,6,shadow+"ae")
+            box(x-5,y-8,6,2,lit+"99")
         else:
-            box(x,y,1+i%3,1+i%3,pink+"83")
-    for i in range(41):
-        var h = 16+sin(i*0.72)*8+cos(i*0.36)*9
-        disc(i*16,357-h*0.35,h,vein)
-        disc(i*16,362-h*0.35,h,sky)
-        box(i*16-3,355-h*1.35,6,2,pink)
+            box(x,y,1+i%2,1+i%2,lit+"9a")
+    for i in range(44):
+        var x = i*16-14
+        var h = 22+sin(i*0.71)*10+cos(i*0.35)*8
+        disc(x,363-h*0.4,h,tone_mid)
+        disc(x,367-h*0.4,h,shadow)
+        if detail>0:
+            for j in range(7):
+                box(x+sin(i+j*0.35+tm)*3,352-h*1.26-j*2,2,3,tone_mid)
+            disc(x+sin(i+2.1+tm)*3,340-h*1.26,2,lit+"88")
+        var cap = 9+sin(i*0.4+room)*8
+        disc(x,20,cap+6,shadow)
 
 func tissue(t):
     var x = t[0]
     var y = t[1]
     var w = t[2]
-    var c = ["983f63","25617a","9f334e"][zone]
-    var rim = ["ff997e","5aefda","ff576c"][zone]
-    for i in range(6,w,12):
-        var h = 8+int(5*sin(i*31+x))
-        disc(x+i,y+h,9,"351932")
-        disc(x+i,y+7,8,c)
-        disc(x+i-1,y+7,5,"33153188")
-        box(x+i-4,y+2,6,2,rim+"a0")
-        if i%36==6:
-            box(x+i,y+12,2,h+6,c)
-            disc(x+i+1,y+h+18,3,c)
-    box(x,y,w,2,rim)
-    box(x+1,y,w-2,1,milk+"a9")
+    var c = ["aa4062","1c7685","a32c50"][zone]
+    var rim = ["ffab84","76ffe1","ff705f"][zone]
+    var shade = ["461d44","0c314d","501337"][zone]
+    var base = ["21132f","071e37","250d27"][zone]
+    box(x+2,y+4,w-4,12,base)
+    for i in range(5,w,10):
+        var h = 7+int(4*sin(i*31+x)+3*cos(i*0.13))
+        var tx = x+i
+        disc(tx,y+8+h,6,base)
+        disc(tx,y+5+h,5,shade)
+        if i%30==5:
+            var length_fx = 6+int(4*sin(i*1.8))
+            for j in range(length_fx):
+                var tx2 = tx+sin(i+clock_fx*0.038+j*0.3)*j*0.39
+                box(tx2,y+11+h+j*2,2,3,shade)
+                if j==length_fx-1:
+                    disc(tx2+1,y+13+h+j*2,2,c)
+        disc(tx,y+7,6,shade)
+        disc(tx-1,y+6,5,c)
+        disc(tx,y+7,3,shade)
+        box(tx-3,y+3,4,1,rim)
+        box(tx+2,y+9,1,1,rim)
+    box(x,y,w,3,rim)
+    box(x+1,y,w-2,1,milk)
+    box(x,y+3,w,2,c+"88")
+    for i in range(3,w-4,7):
+        box(x+i,y+2,3,1,milk+"a8")
+        if i%5==0:
+            box(x+i,y-2,2,2,rim)
+            box(x+i+4,y-4,1,4,c)
 
 func avatar(x,y,s):
-    var bounce = 0
-    if ground and abs(vx)>0.2:
-        bounce = int(sin(tick*0.55)*2)
-    halo(x,y-6*s,21*s,aqua)
-    for i in range(2):
-        var foot = (2*i-1)
-        var fy = y-2*s+bounce*foot
-        if not ground:
-            fy = y-3*s+foot
-        box(x+foot*3*s-s,fy,2*s,2*s,aqua)
-    sprite(hero,x,y-13*s+abs(bounce),s,face,[aqua,milk,"70cbd9","0b3049","418aaa"])
-    if swing>=14:
-        for i in range(-12,13):
-            box(x+face*(46-i*i*0.14),y-13+i*2,5,3,milk)
-            box(x+face*(39-i*i*0.14),y-13+i*2,5,3,aqua+"77")
+    var tm = clock_fx
+    var run = min(1.0,abs(vx)/3.1)
+    var tilt = clamp(vx*0.26,-1.7,1.7)
+    var pulse = sin(tm*0.069)*0.46
+    var step_fx = stride-(1-blend)*abs(px-prev_x)*0.13
+    var lift = abs(sin(step_fx))*1.35*run
+    var squash = compression*0.28
+    var f = face
+    if not ground:
+        lift = 0
+        squash = -abs(vy)*0.011
+    if burst>0:
+        squash = 0.22
+    if s>2:
+        run = 0
+        tilt = 0
+        lift = 0
+        squash = 0
+        f = 1
+    var hx = x+tilt*s
+    var hy = y-(8.0+lift+pulse-4*squash)*s
+    halo(hx,hy,22*s,"21ffe5")
+    for k in range(2):
+        var side = k*2-1
+        var foot_x = x+side*(2.5+sin(step_fx)*2.1*run)*s
+        var foot_y = y-s-max(0.0,cos(step_fx)*side)*run*2.6*s
+        if not ground or s>2:
+            foot_y = y-s*(1.9+side*0.9+sin(tm*0.1+k)*0.45)
+        disc(foot_x,foot_y,1.45*s,"207ca0")
+        disc(foot_x,foot_y-0.44*s,s,"94ffe6")
+        for j in range(12):
+            var q = j/11.0
+            var tx = hx-f*s*(3+q*(5+run*5+k*2))
+            var ty = hy+s*(3+k+q*(2+sin(q*4-tm*0.19+k)*1.6-run*3))
+            disc(tx,ty,s*(1.55-q),"21a4bf")
+            box(tx,ty-s*0.7,s,s,aqua)
+        for j in range(5):
+            var tx = hx+s*(side*(3+j*0.48)+sin(tm*0.10+k)*j*0.22-tilt*j*0.35)
+            var ty = hy-s*(4.5+j*0.9)
+            disc(tx,ty,s*0.63,"50d6cd")
+            if j==4:
+                disc(tx,ty,s*1.2,aqua)
+                box(tx-s*0.5,ty-s*0.6,s,s,milk)
+    var colors = ["8cecdc","d6ffef","effffd","ffffff","2697b3","09203a"]
+    var sx = s*(1+squash*0.65)
+    var sy = s*(1-squash)
+    for j in range(12):
+        var row = hero_shell[j]
+        for i in range(15):
+            var v = "abcdef".find(row[i])
+            if v>=0:
+                var ax = hx+(i-7)*sx+(5-j)*tilt*0.26
+                var ay = hy+(j-6)*sy
+                box(ax-sx*0.5,ay,sx,sy,colors[v])
+    var blink = 2.25
+    if int(tm+75)%209<6:
+        blink = 0.65
+    for side in range(-1,2,2):
+        var eye_x = hx+(side*2.2+0.46*f)*sx
+        box(eye_x-0.65*s,hy+sy*(0.96-blink*0.5),1.35*s,blink*sy,aqua)
+        box(eye_x-0.65*s,hy+sy*(0.96-blink*0.5),s,s*0.72,milk)
+    if swing>=10 and s==2:
+        var prog = clamp((21-swing+blend)/12.0,0.0,1.0)
+        var arc = -1.52+prog*3.35
+        for i in range(27):
+            var a = arc-i*0.064
+            var radius = 47-i*0.45
+            var ax = hx+face*cos(a)*radius
+            var ay = hy+sin(a)*radius*0.72
+            disc(ax,ay,5-i*0.16,"51e9ee66")
+            disc(ax,ay,3-i*0.09,milk)
+            if i==0:
+                fleck(ax,ay,6,milk)
+
+func creature(e):
+    var x = e.ox+(e.x-e.ox)*blend
+    var y = e.oy+(e.y-e.oy)*blend
+    var tm = clock_fx+e.home
+    var c = [red,"60bdff","cf7aff","ff365c"][e.k]
+    var dark = ["631139","183068","48155b","510d2a"][e.k]
+    if e.hp==1 and e.k!=3:
+        c = gold
+        label_at(x,y-20,"K",gold,10)
+    if e.flash>6:
+        c = milk
+    var r = 11
+    if e.k==3:
+        r = 30
+    halo(x,y,r*2,c)
+    if e.k==3:
+        for i in range(12):
+            var a = i*0.523599+tm*0.011*phase
+            for j in range(8):
+                var b = a+sin(tm*0.071+i+j*0.45)*j*0.029
+                var d = 22+j*3+sin(tm*0.056+i)*3
+                var tx = x+cos(b)*d
+                var ty = y+sin(b)*d
+                disc(tx,ty,7-j*0.72,dark)
+                disc(tx,ty-1,5.3-j*0.57,c)
+                if j==7:
+                    disc(tx,ty,2,gold)
+        disc(x,y,34,dark)
+        disc(x,y,31,c)
+        disc(x,y,28,"82153f")
+        for i in range(14):
+            var a = i*0.4488-tm*0.018
+            var tx = x+cos(a)*24
+            var ty = y+sin(a)*24
+            disc(tx,ty,6,dark)
+            disc(tx,ty-1,4,c)
+            box(tx-2,ty-4,3,2,"ffb586")
+        disc(x,y,20,"220c2a")
+        var iris_x = x+clamp((draw_x-x)*0.075,-7,7)
+        var iris_y = y+clamp((draw_y-12-y)*0.08,-7,7)
+        disc(iris_x,iris_y,13+sin(tm*0.11),c)
+        disc(iris_x,iris_y,10,gold)
+        disc(iris_x,iris_y,7,"260e2d")
+        box(iris_x-2,iris_y-8,4,16,"260e2d")
+        disc(iris_x-5,iris_y-5,3,milk)
+        box(195,48,252,4,"441931")
+        box(195,48,e.hp*10.5,4,red)
+        label_at(320,44,"OMEGA   /   ФАЗА "+str(phase),milk,10)
+    else:
+        for side in range(-1,2,2):
+            for j in range(7):
+                var tx = x+side*(6+j*1.6)
+                var ty = y
+                if e.k==0:
+                    ty += 4+j+sin(tm*0.3+side)*2
+                    tx -= side*abs(3-j)
+                elif e.k==1:
+                    ty -= 1+j*(1.1+sin(tm*0.39)*1.5)
+                else:
+                    ty -= j*1.7
+                    tx += sin(tm*0.16+j*0.4)*2
+                disc(tx,ty,4-j*0.42,dark)
+                disc(tx,ty-1,3-j*0.34,c)
+        disc(x,y,11,dark)
+        disc(x,y-1,10,c)
+        disc(x,y,8,dark)
+        var rows = [crawler,wing,pod][e.k]
+        sprite(rows,x,y-8+sin(tm*0.16),2,1,[c,"fff0bd",dark,"200e2a",c])
+        for j in range(e.hp):
+            box(x-6+j*4,y+14,3,2,c)
+    if e.cool<24 and e.k>0:
+        var d = r+3+e.cool*0.72
+        for i in range(14):
+            var a = i*0.4488+tm*0.09
+            box(x+cos(a)*d,y+sin(a)*d,2,2,gold)
 
 func world():
     for t in tiles:
@@ -726,57 +959,61 @@ func world():
     if foes.size()==0:
         gate = aqua
     halo(607,258,41,gate)
-    for i in range(24):
-        disc(607+cos(i*0.262)*14,257+sin(i*0.262)*25,2,gate)
+    for i in range(34):
+        var a = i*0.1848+clock_fx*0.025
+        disc(607+cos(a)*15,257+sin(a)*25,2+sin(a*3+clock_fx*0.09),gate)
     label_at(607,262,">",gate,15)
     for g in gems:
-        var y = g[1]+sin(tick*0.07)*3
-        halo(g[0],y,14,gold)
-        box(g[0]-2,y-5,4,10,gold)
-        box(g[0]-4,y-2,8,4,gold)
-        box(g[0]-1,y-3,2,4,milk)
+        var y = g[1]+sin(clock_fx*0.07+g[0])*3
+        halo(g[0],y,17,gold)
+        var w = 1+abs(sin(clock_fx*0.055+g[0]))*3
+        for j in range(-5,6):
+            var width = w*(1-abs(j)*0.16)
+            box(g[0]-width,y+j,width*2,1,gold)
+        box(g[0]-1,y-3,1,6,milk)
     for e in foes:
-        var c = [red,"60bdff","d173ff",red][e.k]
-        var s = 2
-        if e.k==3:
-            s = 5
-            for i in range(10):
-                var a = i*0.628+age*0.016
-                disc(e.x+cos(a)*44,e.y+sin(a)*44,4,c)
-        if e.hp==1 and e.k!=3:
-            c = gold
-            label_at(e.x,e.y-18,"K",gold,10)
-        if e.flash>6:
-            c = milk
-        halo(e.x,e.y,s*13,c)
-        if e.cool<24 and e.k>0:
-            disc(e.x,e.y,9+e.cool*0.5,"ffd87755")
-        var rows = [crawler,wing,pod,omega][e.k]
-        sprite(rows,e.x,e.y-int(rows.size()*s*0.5),s,1,[c,"fff0bd",c,"411438",c])
-        if e.k!=3:
-            for j in range(e.hp):
-                box(e.x-6+j*4,e.y+12,3,2,c)
-        else:
-            box(195,48,252,4,"441931")
-            box(195,48,e.hp*10.5,4,red)
-            label_at(320,44,"OMEGA   /   ФАЗА "+str(phase),milk,10)
+        creature(e)
     for b in shots:
-        halo(b[0],b[1],11,red)
-        disc(b[0],b[1],5,red)
-        disc(b[0],b[1],2,milk)
-    if mode!="dead" and (hurt<=0 or tick%6<4):
-        avatar(px,py,2)
+        var bx = b[0]-b[2]*(1-blend)
+        var by = b[1]-b[3]*(1-blend)
+        halo(bx,by,14,red)
+        disc(bx-b[2]*2,by-b[3]*2,4,red+"66")
+        disc(bx,by,5,red)
+        disc(bx,by,2,milk)
+    for p in trail:
+        disc(p[0],p[1]-13,p[2]*1.7,aqua+"40")
+        box(p[0]-8,p[1]-14,16,2,aqua+"8c")
+    if mode!="dead":
+        if hurt>0:
+            disc(draw_x,draw_y-14,18,red+"42")
+        avatar(draw_x,draw_y,2)
+        if hurt>0:
+            for i in range(16):
+                var a = clock_fx*0.042+i*0.3927
+                box(draw_x+cos(a)*17,draw_y-13+sin(a)*17,2,2,milk)
+    elif death<26:
+        for i in range(22):
+            var a = i*0.2856
+            disc(draw_x+cos(a)*death*1.6,draw_y-13+sin(a)*death*1.6,4-death*0.14,aqua)
     for p in sparks:
-        box(p[0],p[1],2,2,p[5])
+        box(p[0]-p[2]*(1-blend),p[1]-p[3]*(1-blend),2,2,p[5])
     box(0,0,640,31,ink+"dd")
     for i in range(7):
         var c = "45314c"
         if hp>i:
             c = red
-        disc(17+13*i,10,5,c)
-        box(14+13*i,7,3,2,"ffffff99")
+        var x = 17+13*i
+        box(x-4,7,9,5,c)
+        box(x-3,6,3,1,c)
+        box(x+1,6,3,1,c)
+        box(x-3,12,7,1,c)
+        box(x-2,13,5,1,c)
+        box(x-1,14,3,1,c)
+        box(x-3,7,2,2,"ffffff99")
     box(12,20,100,4,"2d3852")
     box(12,20,energy,4,aqua)
+    for i in range(1,4):
+        box(12+25*i,20,1,4,ink)
     label_at(133,26,"ATP",aqua,9)
     label_at(320,20,str(zone+1)+"   /   "+level_names[zone]+"     "+str(room+1)+" · "+str(routes[zone].size()),milk,13)
     label_at(563,20,"◆  "+str(cells),gold,12)
@@ -812,9 +1049,9 @@ func render_game():
     if mode=="menu":
         x = 192
         halo(460,171,139,aqua)
-        avatar(460,224+sin(tick*0.045)*6,8)
+        avatar(460,236+sin(clock_fx*0.045)*6,8)
         for i in range(40):
-            var a = i*0.157+tick*0.003
+            var a = i*0.157+clock_fx*0.003
             box(460+cos(a)*89,171+sin(a)*89,3,3,aqua+"70")
         label_at(x,100,"C E L L",milk,54)
         label_at(x,129,"T H E    L A S T    D E F E N S E",aqua,12)
