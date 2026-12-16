@@ -7,7 +7,7 @@ function disc(x,y,r,c){ctx.fillStyle='#'+c;ctx.beginPath();ctx.arc(Math.floor(x-
 function label_at(x,y,s,c,n){ctx.fillStyle='#'+c;ctx.textAlign='center';ctx.font=(n>18?'bold ':'')+n+'px Arial,sans-serif';ctx.fillText(s,x-draw_offset,y,622)}
 let ac;
 function unlock(){try{ac??=new AudioContext();if(ac.state==='suspended')ac.resume()}catch{}}
-function tone(f,t){if(!ac||!volume)return;let a=ac.createOscillator(),g=ac.createGain(),now=ac.currentTime;a.frequency.value=f;a.type=t<.3?'triangle':'sine';g.gain.setValueAtTime(0,now);g.gain.linearRampToValueAtTime(volume*.022,now+.009);g.gain.exponentialRampToValueAtTime(.0001,now+t);a.connect(g).connect(ac.destination);a.start();a.stop(now+t+.01)}
+function tone(f,t,gain=1){if(!ac||!volume)return;let a=ac.createOscillator(),g=ac.createGain(),now=ac.currentTime;a.frequency.value=f;a.type=t<.3?'triangle':'sine';g.gain.setValueAtTime(0,now);g.gain.linearRampToValueAtTime(volume*.022*gain,now+.009);g.gain.exponentialRampToValueAtTime(.0001,now+t);a.connect(g).connect(ac.destination);a.start();a.stop(now+t+.01)}
 function world_read(){try{const a=JSON.parse(localStorage.getItem('cell.world'));if(Array.isArray(a)&&a.length===12&&a.slice(0,8).every(Number.isSafeInteger)&&a.slice(8).every(Array.isArray))return a}catch{}return []}
 function world_write(a){try{localStorage.setItem("cell.world",JSON.stringify(a));return true}catch{return false}}
 function persist(a){try{localStorage.setItem('cell01.v1',JSON.stringify(a));return true}catch{return false}}
@@ -1380,6 +1380,10 @@ if(tap("full")){
 screen();
 save_preferences();
 }
+if(roaming && mode=="play" && tick%36==1){
+soundscape(biome_a,1.0-biome_weight);
+soundscape(biome_b,biome_weight);
+}
 if(tick%18 == 1 && mode != "pause"){
 let beat = int((tick-1)/18)%32;
 let root_note = [110.0,82.407,130.81,98.0][int(beat/8)];
@@ -1440,6 +1444,7 @@ let draw_y = 285.0;
 let trail = [];
 let hero_shell = ["     bbbbb     ","   bbcccccbba  ","  bccddcccccae "," bcddcccccccabe"," bccaaaaaaaaabe","bcaafffffffffae","bcaafffffffffae","bcaafffffffffae","ebcaafffffffaee"," ebbaaaaaaabee ","  eeabbbbbbee  ","    eeeeeee    "];
 function motion_step(){
+camera_prev = camera_follow;
 let old_zone = zone;
 let old_room = room;
 let was_grounded = ground;
@@ -1461,6 +1466,12 @@ e.oy = e.y;
 update_game();
 if(roaming && mode=="play"){
 animate_cell(was_grounded,fall_speed,facing_before);
+if(abs(camera_follow-py)>110 || old_mode!="play"){
+camera_follow = py;
+camera_prev = py;
+}
+camera_follow += (py-camera_follow)*0.18;
+blend_zones(px,py);
 }
 if(old_room!=room || (old_zone!=zone && !roaming) || old_mode!=mode || abs(px-prev_x)>14 || abs(py-prev_y)>16){
 prev_x = px;
@@ -1502,7 +1513,11 @@ camera_x = 0.0;
 camera_y = 0.0;
 if(roaming && mode!="menu"){
 camera_x = max(0,int(draw_x)-290);
-camera_y = max(0,int(draw_y)-235);
+let centre = camera_prev+(camera_follow-camera_prev)*blend;
+if(abs(centre-draw_y)>95){
+centre = draw_y;
+}
+camera_y = max(0,int(centre)-235);
 if(impact>4 && post_enabled && detail>0){
 camera_y += int(sin(impact*2)*impact*0.19);
 }
@@ -1535,9 +1550,29 @@ function parallax_offset(scroll){
 return scroll*0.026;
 }
 function backdrop(){
-let palette = zone;
+if(!roaming){
+environment_layer(0,true);
+return;
+}
+environment_layer(biome_a,true);
+if(biome_weight>0.001){
+layer(1.0,0.0,biome_weight);
+environment_layer(biome_b,true);
+}
+if(biome_weight<0.999){
+layer(1.0,0.0,1.0-biome_weight);
+environment_layer(biome_a,false);
+}
+if(biome_weight>0.001){
+layer(1.0,0.0,biome_weight);
+environment_layer(biome_b,false);
+}
+layer(1.0,0.0,1.0);
+}
+function environment_layer(area,sky_pass){
+let palette = 0;
 if(roaming){
-palette = [3,1,2,4,0,3,2][region];
+palette = [3,1,2,4,0,3,2][area];
 }
 if(theme_id>0){
 palette = theme_id-1;
@@ -1549,12 +1584,17 @@ let shadow = ["130f23","041429","130b1b","0b1032","032120"][palette];
 let shift = parallax_offset(camera_x);
 let tm = clock_fx*0.012;
 if(roaming && theme_id==0){
-sky = ["14172e","041925","240b24","081c1b","251024","0b0c25","1e0921"][region];
-tone_mid = ["534b89","10637b","83254e","3c6444","993f24","34336a","831348"][region];
+sky = ["14172e","041925","240b24","081c1b","251024","0b0c25","1e0921"][area];
+tone_mid = ["534b89","10637b","83254e","3c6444","993f24","34336a","831348"][area];
 }
+if(sky_pass){
 draw_sky(sky,tone_mid,shift);
 if(roaming){
-architecture();
+return;
+}
+}
+if(roaming){
+architecture(area);
 }
 if(palette==3){
 for(let i of range(24)){
@@ -1572,7 +1612,7 @@ disc(bx-10,by-11,4,lit+"60");
 }
 for(let j of range(8)){
 let x = (113*j+room*51+808-int(shift))%800-72;
-let y = (j*131+zone*17)%260+30;
+let y = (j*131+area*17)%260+30;
 let r = 30+(j*31)%53;
 disc(x,y,r,lit+"13");
 if(shadows_enabled){
@@ -1606,7 +1646,7 @@ ribbon(points,2,lit+"39");
 for(let i of range(10+quality*18)){
 let x = (i*107+810-draw_x*0.24+clock_fx*(0.11+0.07*(i%4)));
 x -= int(x/730)*730+40;
-let y = (i*83+zone*13)%335+sin(tm+i)*12;
+let y = (i*83+area*13)%335+sin(tm+i)*12;
 if(i%8==0){
 disc(x,y,10,tone_mid);
 disc(x-1,y-2,8,lit+"60");
@@ -2095,7 +2135,12 @@ draw_offset = camera_x;
 structure_art();
 for(let t of tiles){
 if(t[1]>camera_y-60 && t[1]<camera_y+380 && visible_x(t[0]+t[2]*0.5,t[2]*0.5+16)){
+let previous_zone = zone;
+if(t.length>3){
+zone = t[3];
+}
 bake_tissue(t);
+zone = previous_zone;
 }
 }
 draw_expedition_objects();
@@ -2764,6 +2809,9 @@ for(let i of range(coords.length)){
 zone_length = max(zone_length,wx(i)+parcels[i][2]);
 }
 stream_chunks();
+camera_follow = py;
+camera_prev = py;
+blend_zones(px,py);
 interpolate_frame(1);
 tell(region_names[region]+"   •   M карта   •   B улучшения");
 save_world();
@@ -2802,11 +2850,11 @@ let x = wx(i);
 let y = wy(i);
 install_room(i);
 for(let k of range(0,parcels[i][2],320)){
-tiles.push([x+k,y+462,min(320,parcels[i][2]-k)]);
+tiles.push([x+k,y+462,min(320,parcels[i][2]-k),i%3]);
 }
 for(let j of range(ledges[i].length)){
 let p = ledges[i][j];
-let t = [x+p[0],y+p[1],p[2]];
+let t = [x+p[0],y+p[1],p[2],i%3];
 tiles.push(t);
 let uid = i*100+j;
 if(j%2==0 && depleted.indexOf(uid)<0){
@@ -2829,7 +2877,7 @@ foes[foes.length-1].uid = uid;
 }
 }
 }
-tiles.push([x+secret_x[i]-60,y+119,120]);
+tiles.push([x+secret_x[i]-60,y+119,120,i%3]);
 if(slain.indexOf(i*100+80)<0){
 let reused = false;
 for(let e of prev_foes){
@@ -3261,37 +3309,37 @@ label_at(x+chunk_w-140,y+410,gate_note(east),milk,10);
 }
 }
 }
-function architecture(){
-let c = hues[region];
+function architecture(area){
+let c = hues[area];
 let tm = clock_fx*0.025;
 for(let j of range(7)){
 let x = j*118-int(camera_x*0.24)%118;
-let y = 172+sin(j*3.4)*65-int(camera_y*0.12)%70;
-if(region==0){
+let y = 172+sin((j+int(camera_x*0.24/118))*3.4)*65-int(camera_y*0.09);
+if(area==0){
 box(x, y,79,360,"14192e");
 box(x+17,y-47,3,50,c+"55");
 for(let k of range(4)){
 box(x+8+k*17,y+12,9,21,c+"32");
 }
 }
-else if(region==1){
+else if(area==1){
 box(x+7,0,38,360,"031524");
 box(x+12,0,28,360,c+"2a");
 disc(x+24,y+sin(tm+j)*29,11,c+"75");
 box(x, y+51,54,10,"12394a");
 }
-else if(region==2 || region==3){
+else if(area==2 || area==3){
 box(x,266,118,94,c+"15");
 for(let k of range(11)){
 disc(x+sin(tm+k*0.35)*9,320-k*14,13-k,"0b1425");
 disc(x+sin(tm+k*0.35)*9,318-k*14,11-k,c+"42");
 }
 disc(x+sin(tm+3.5)*9,181,9+sin(tm+j)*3,c+"85");
-if(region==3){
+if(area==3){
 box(x,264+sin(j+tm)*3,118,3,c+"55");
 }
 }
-else if(region==4){
+else if(area==4){
 disc(x,y,46,"251728");
 for(let k of range(10)){
 let a = tm+k*0.6283;
@@ -3300,7 +3348,7 @@ disc(x+cos(a)*42,y+sin(a)*42,8,c+"55");
 disc(x,y,28,c+"52");
 disc(x,y,19,"1a1628");
 }
-else if(region==5){
+else if(area==5){
 for(let k of range(9)){
 box(x+k*5,0,6,y-k*9,"090c24");
 }
@@ -3496,6 +3544,47 @@ continue;
 }
 box(p[0],p[1],p[2],p[3],"0e1828");
 box(p[0],p[1]+p[3]-3,p[2],3,hues[p[4]]);
+}
+}
+let camera_prev = 0.0;
+let camera_follow = 0.0;
+let biome_a = 0;
+let biome_b = 0;
+let biome_weight = 0.0;
+function blend_zones(x,y){
+biome_a = region;
+biome_b = region;
+let u = 0.0;
+let local = x-wx(region);
+if(lift_to>=0){
+biome_a = min(region,lift_to);
+biome_b = max(region,lift_to);
+u = (y-wy(biome_a)-462)/540.0;
+}
+else if(!vault && (local<130 || local>parcels[region][2]-130)){
+let edge = wx(region);
+if(local>130){
+edge += parcels[region][2];
+}
+let first = region_at(edge-1,y);
+let second = region_at(edge+1,y);
+if(first>=0 && second>=0){
+biome_a = first;
+biome_b = second;
+u = (x-edge+130.0)/260.0;
+}
+}
+u = clamp(u,0.0,1.0);
+biome_weight = u*u*(3.0-2.0*u);
+}
+function soundscape(i,gain){
+if(gain<0.025){
+return;
+}
+let bass = [82.407,110,73.42,65.41,98,55,61.74][i];
+tone(bass,0.64,gain*0.62);
+if(int(tick/36)%3==i%3){
+tone(bass*(4+i%4),0.17,gain*0.32);
 }}
 try{const prefs=JSON.parse(localStorage.getItem('cell.ui'));if(Array.isArray(prefs)&&(prefs.length===2||prefs.length===3)&&prefs.every(Number.isInteger)){volume=clamp(prefs[0],0,5);detail=clamp(prefs[1],0,1);theme_id=clamp(prefs[2]||0,0,5)}}catch{}
 document.addEventListener('fullscreenchange',()=>fullscreen=!!document.fullscreenElement);

@@ -160,7 +160,7 @@ func draw_sky(sky,mid,shift):
         tex.fill_to = Vector2(1.0,0.5)
         tex.gradient = gradient
         sky_cache[sky] = tex
-    draw_texture_rect(sky_cache[sky],Rect2(-55-shift,-325,840,840),false)
+    draw_texture_rect(sky_cache[sky],Rect2(-55-shift,-325,840,840),false,Color(1,1,1,ui_opacity))
 
 func cached_tissue(t):
     var x = int(t[0])
@@ -344,11 +344,11 @@ func screen():
     else:
         DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 
-func tone(freq,seconds):
+func tone(freq,seconds,gain=1.0):
     if testing or volume==0 or DisplayServer.get_name()=="headless":
         return
     var wav = cached_sound(freq,seconds)
-    play_voice(wav)
+    play_voice(wav,gain)
 
 func cached_sound(freq,seconds):
     var key = str(freq)+"/"+str(seconds)
@@ -367,7 +367,7 @@ func cached_sound(freq,seconds):
         bank[key] = wav
     return bank[key]
 
-func play_voice(wav):
+func play_voice(wav,gain=1.0):
     var player: AudioStreamPlayer
     for voice in voice_pool:
         if not voice.playing:
@@ -379,7 +379,7 @@ func play_voice(wav):
         player = AudioStreamPlayer.new()
         add_child(player)
         voice_pool.append(player)
-    player.volume_db = linear_to_db(volume*0.16)
+    player.volume_db = linear_to_db(volume*0.16*gain)
     player.stream = wav
     player.play()
 
@@ -1487,6 +1487,9 @@ func update_game():
     if tap("full"):
         screen()
         save_preferences()
+    if roaming and mode=="play" and tick%36==1:
+        soundscape(biome_a,1.0-biome_weight)
+        soundscape(biome_b,biome_weight)
     if tick%18 == 1 and mode != "pause":
         var beat = int((tick-1)/18)%32
         var root_note = [110.0,82.407,130.81,98.0][int(beat/8)]
@@ -1538,6 +1541,7 @@ var trail = []
 var hero_shell = ["     bbbbb     ","   bbcccccbba  ","  bccddcccccae "," bcddcccccccabe"," bccaaaaaaaaabe","bcaafffffffffae","bcaafffffffffae","bcaafffffffffae","ebcaafffffffaee"," ebbaaaaaaabee ","  eeabbbbbbee  ","    eeeeeee    "]
 
 func motion_step():
+    camera_prev = camera_follow
     var old_zone = zone
     var old_room = room
     var was_grounded = ground
@@ -1556,6 +1560,11 @@ func motion_step():
     update_game()
     if roaming and mode=="play":
         animate_cell(was_grounded,fall_speed,facing_before)
+        if abs(camera_follow-py)>110 or old_mode!="play":
+            camera_follow = py
+            camera_prev = py
+        camera_follow += (py-camera_follow)*0.18
+        blend_zones(px,py)
     if old_room!=room or (old_zone!=zone and not roaming) or old_mode!=mode or abs(px-prev_x)>14 or abs(py-prev_y)>16:
         prev_x = px
         prev_y = py
@@ -1587,7 +1596,10 @@ func interpolate_frame(fraction):
     camera_y = 0.0
     if roaming and mode!="menu":
         camera_x = max(0,int(draw_x)-290)
-        camera_y = max(0,int(draw_y)-235)
+        var centre = camera_prev+(camera_follow-camera_prev)*blend
+        if abs(centre-draw_y)>95:
+            centre = draw_y
+        camera_y = max(0,int(centre)-235)
         if impact>4 and post_enabled and detail>0:
             camera_y += int(sin(impact*2)*impact*0.19)
         return
@@ -1613,9 +1625,25 @@ func parallax_offset(scroll):
     return scroll*0.026
 
 func backdrop():
-    var palette = zone
+    if not roaming:
+        environment_layer(0,true)
+        return
+    environment_layer(biome_a,true)
+    if biome_weight>0.001:
+        layer(1.0,0.0,biome_weight)
+        environment_layer(biome_b,true)
+    if biome_weight<0.999:
+        layer(1.0,0.0,1.0-biome_weight)
+        environment_layer(biome_a,false)
+    if biome_weight>0.001:
+        layer(1.0,0.0,biome_weight)
+        environment_layer(biome_b,false)
+    layer(1.0,0.0,1.0)
+
+func environment_layer(area,sky_pass):
+    var palette = 0
     if roaming:
-        palette = [3,1,2,4,0,3,2][region]
+        palette = [3,1,2,4,0,3,2][area]
     if theme_id>0:
         palette = theme_id-1
     var sky = ["150f29","051729","190d24","090d2e","041c1c"][palette]
@@ -1625,11 +1653,14 @@ func backdrop():
     var shift = parallax_offset(camera_x)
     var tm = clock_fx*0.012
     if roaming and theme_id==0:
-        sky = ["14172e","041925","240b24","081c1b","251024","0b0c25","1e0921"][region]
-        tone_mid = ["534b89","10637b","83254e","3c6444","993f24","34336a","831348"][region]
-    draw_sky(sky,tone_mid,shift)
+        sky = ["14172e","041925","240b24","081c1b","251024","0b0c25","1e0921"][area]
+        tone_mid = ["534b89","10637b","83254e","3c6444","993f24","34336a","831348"][area]
+    if sky_pass:
+        draw_sky(sky,tone_mid,shift)
+        if roaming:
+            return
     if roaming:
-        architecture()
+        architecture(area)
     if palette==3:
         for i in range(24):
             fleck((i*179+750-int(shift))%721-30,55+i*83%247,2,"b999ff80")
@@ -1642,7 +1673,7 @@ func backdrop():
             disc(bx-10,by-11,4,lit+"60")
     for j in range(8):
         var x = (113*j+room*51+808-int(shift))%800-72
-        var y = (j*131+zone*17)%260+30
+        var y = (j*131+area*17)%260+30
         var r = 30+(j*31)%53
         disc(x,y,r,lit+"13")
         if shadows_enabled:
@@ -1668,7 +1699,7 @@ func backdrop():
     for i in range(10+quality*18):
         var x = (i*107+810-draw_x*0.24+clock_fx*(0.11+0.07*(i%4))) 
         x -= int(x/730)*730+40
-        var y = (i*83+zone*13)%335+sin(tm+i)*12
+        var y = (i*83+area*13)%335+sin(tm+i)*12
         if i%8==0:
             disc(x,y,10,tone_mid)
             disc(x-1,y-2,8,lit+"60")
@@ -2056,7 +2087,11 @@ func world():
     structure_art()
     for t in tiles:
         if t[1]>camera_y-60 and t[1]<camera_y+380 and visible_x(t[0]+t[2]*0.5,t[2]*0.5+16):
+            var previous_zone = zone
+            if t.size()>3:
+                zone = t[3]
             cached_tissue(t)
+            zone = previous_zone
     draw_expedition_objects()
 
     for g in gems:
@@ -2602,6 +2637,9 @@ func land_world():
     for i in range(coords.size()):
         zone_length = max(zone_length,wx(i)+parcels[i][2])
     stream_chunks()
+    camera_follow = py
+    camera_prev = py
+    blend_zones(px,py)
     interpolate_frame(1)
     tell(region_names[region]+"   •   M карта   •   B улучшения")
     save_world()
@@ -2636,10 +2674,10 @@ func stream_chunks():
         var y = wy(i)
         install_room(i)
         for k in range(0,parcels[i][2],320):
-            tiles.append([x+k,y+462,min(320,parcels[i][2]-k)])
+            tiles.append([x+k,y+462,min(320,parcels[i][2]-k),i%3])
         for j in range(ledges[i].size()):
             var p = ledges[i][j]
-            var t = [x+p[0],y+p[1],p[2]]
+            var t = [x+p[0],y+p[1],p[2],i%3]
             tiles.append(t)
             var uid = i*100+j
             if j%2==0 and depleted.find(uid)<0:
@@ -2655,7 +2693,7 @@ func stream_chunks():
                 if not exists:
                     spawn((i+int(j/3))%3,t)
                     foes[foes.size()-1].uid = uid
-        tiles.append([x+secret_x[i]-60,y+119,120])
+        tiles.append([x+secret_x[i]-60,y+119,120,i%3])
         if slain.find(i*100+80)<0:
             var reused = false
             for e in prev_foes:
@@ -2997,38 +3035,38 @@ func draw_landmarks(i):
             if east>=0:
                 label_at(x+chunk_w-140,y+410,gate_note(east),milk,10)
 
-func architecture():
-    var c = hues[region]
+func architecture(area):
+    var c = hues[area]
     var tm = clock_fx*0.025
     for j in range(7):
         var x = j*118-int(camera_x*0.24)%118
-        var y = 172+sin(j*3.4)*65-int(camera_y*0.12)%70
-        if region==0:
+        var y = 172+sin((j+int(camera_x*0.24/118))*3.4)*65-int(camera_y*0.09)
+        if area==0:
             box(x, y,79,360,"14192e")
             box(x+17,y-47,3,50,c+"55")
             for k in range(4):
                 box(x+8+k*17,y+12,9,21,c+"32")
-        elif region==1:
+        elif area==1:
             box(x+7,0,38,360,"031524")
             box(x+12,0,28,360,c+"2a")
             disc(x+24,y+sin(tm+j)*29,11,c+"75")
             box(x, y+51,54,10,"12394a")
-        elif region==2 or region==3:
+        elif area==2 or area==3:
             box(x,266,118,94,c+"15")
             for k in range(11):
                 disc(x+sin(tm+k*0.35)*9,320-k*14,13-k,"0b1425")
                 disc(x+sin(tm+k*0.35)*9,318-k*14,11-k,c+"42")
             disc(x+sin(tm+3.5)*9,181,9+sin(tm+j)*3,c+"85")
-            if region==3:
+            if area==3:
                 box(x,264+sin(j+tm)*3,118,3,c+"55")
-        elif region==4:
+        elif area==4:
             disc(x,y,46,"251728")
             for k in range(10):
                 var a = tm+k*0.6283
                 disc(x+cos(a)*42,y+sin(a)*42,8,c+"55")
             disc(x,y,28,c+"52")
             disc(x,y,19,"1a1628")
-        elif region==5:
+        elif area==5:
             for k in range(9):
                 box(x+k*5,0,6,y-k*9,"090c24")
             fleck(x,y+sin(tm+j)*17,4,c)
@@ -3187,3 +3225,39 @@ func structure_art():
             continue
         box(p[0],p[1],p[2],p[3],"0e1828")
         box(p[0],p[1]+p[3]-3,p[2],3,hues[p[4]])
+
+var camera_prev = 0.0
+var camera_follow = 0.0
+var biome_a = 0
+var biome_b = 0
+var biome_weight = 0.0
+
+func blend_zones(x,y):
+    biome_a = region
+    biome_b = region
+    var u = 0.0
+    var local = x-wx(region)
+    if lift_to>=0:
+        biome_a = min(region,lift_to)
+        biome_b = max(region,lift_to)
+        u = (y-wy(biome_a)-462)/540.0
+    elif not vault and (local<130 or local>parcels[region][2]-130):
+        var edge = wx(region)
+        if local>130:
+            edge += parcels[region][2]
+        var first = region_at(edge-1,y)
+        var second = region_at(edge+1,y)
+        if first>=0 and second>=0:
+            biome_a = first
+            biome_b = second
+            u = (x-edge+130.0)/260.0
+    u = clamp(u,0.0,1.0)
+    biome_weight = u*u*(3.0-2.0*u)
+
+func soundscape(i,gain):
+    if gain<0.025:
+        return
+    var bass = [82.407,110,73.42,65.41,98,55,61.74][i]
+    tone(bass,0.64,gain*0.62)
+    if int(tick/36)%3==i%3:
+        tone(bass*(4+i%4),0.17,gain*0.32)
