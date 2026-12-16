@@ -47,9 +47,19 @@ func run():
     scene.held.clear()
     scene.set_physics_process(true)
     scene.set_process(true)
+    scene.px = 1602.0
+    scene.py = 285.0
+    scene.motion_step()
+    scene.interpolate_frame(0.5)
+    assert(scene.camera_x > 1000)
+    var scrolling_hash = await check_frame()
+    assert(scrolling_hash!=world_hash)
     scene.zone = 2
-    scene.room = 9
-    scene.enter_room()
+    scene.checkpoint_id = 3
+    scene.start_expedition()
+    scene.px = 3028.0
+    scene.expedition_objects()
+    assert(scene.boss)
     await create_timer(0.2).timeout
     var boss_hash = await check_frame()
     assert(boss_hash!=world_hash)

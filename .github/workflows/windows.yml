@@ -34,6 +34,7 @@ jobs:
           godot --headless --quit-after 12 -- --verify 2>&1 | tee /tmp/test.log
           grep -q "CELL_ROUTE 30 rooms" /tmp/test.log
           grep -q CELL_GENERATION_OK /tmp/test.log
+          grep -q CELL_EXPEDITION_OK /tmp/test.log
           grep -q CELL_TEST_OK /tmp/test.log
           if grep -E 'SCRIPT ERROR|ERROR:' /tmp/{import,test}.log; then exit 1; fi
           godot --headless --quit-after 8 2>&1 | tee /tmp/menu.log
@@ -96,7 +97,7 @@ jobs:
           name: CELL-Windows-x64
       - run: |
           tag="$GITHUB_REF_NAME"
-          if [[ "$GITHUB_REF_TYPE" == branch ]]; then tag="v0.1.$GITHUB_RUN_NUMBER"; fi
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then tag="v0.2.$GITHUB_RUN_NUMBER"; fi
           gh release create "$tag" CELL-Windows-x64.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CELL $tag" --notes "Windows x64 • Распакуйте архив и запустите CELL.exe."
         env:
           GH_TOKEN: ${{ github.token }}

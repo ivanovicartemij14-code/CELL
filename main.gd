@@ -1,6 +1,6 @@
 extends Node2D
 
-var keys = {"left":[KEY_A,KEY_LEFT],"right":[KEY_D,KEY_RIGHT],"up":[KEY_W,KEY_UP],"down":[KEY_S,KEY_DOWN],"jump":[KEY_SPACE],"hit":[KEY_J],"eat":[KEY_K],"dash":[KEY_SHIFT],"esc":[KEY_ESCAPE],"book":[KEY_TAB],"full":[KEY_F11],"ok":[KEY_ENTER,KEY_KP_ENTER]}
+var keys = {"left":[KEY_A,KEY_LEFT],"right":[KEY_D,KEY_RIGHT],"up":[KEY_W,KEY_UP],"down":[KEY_S,KEY_DOWN],"jump":[KEY_SPACE],"hit":[KEY_J],"eat":[KEY_K],"dash":[KEY_SHIFT],"esc":[KEY_ESCAPE],"book":[KEY_TAB],"full":[KEY_F11],"ok":[KEY_ENTER,KEY_KP_ENTER],"shoot":[KEY_Q],"shop":[KEY_B]}
 var pressed = {}
 var held = {}
 var bank = {}
@@ -17,7 +17,7 @@ func _ready():
         var f = FileAccess.open(save_path,FileAccess.READ)
         if f:
             var a = f.get_var()
-            if a is Array and (a.size()==5 or (a.size()==7 and a[5] is int and a[5]>=0 and a[5]<=65520 and a[6] in [0,1])) and a[0] is int and a[0]>=0 and a[0]<3 and a[1] is int and a[1]>=0 and a[1]<routes[a[0]].size() and a[2] is int and a[3] is int and a[4] is int:
+            if a is Array and (a.size()==5 or (a.size()==11 and a[7]==1 and a[5] is int and a[5]>=1 and a[5]<=65520 and a[8] is int and a[8]>=0 and a[8]<3+int(a[0]==2) and a[9] in [0,1,2] and a[10] in [0,1,2]) or (a.size()==7 and a[5] is int and a[5]>=0 and a[5]<=65520 and a[6] in [0,1])) and a[0] is int and a[0]>=0 and a[0]<3 and a[1] is int and a[1]>=0 and a[1]<routes[a[0]].size() and a[2] is int and a[3] is int and a[4] is int:
                 saved = a
     if testing:
         check_run()
@@ -123,13 +123,13 @@ func _exit_tree():
     bank.clear()
 
 func box(x,y,w,h,c):
-    draw_rect(Rect2(floor(x),floor(y),ceil(w),ceil(h)),Color(c))
+    draw_rect(Rect2(floor(x-draw_offset),floor(y),ceil(w),ceil(h)),Color(c))
 
 func disc(x,y,r,c):
-    draw_circle(Vector2(floor(x),floor(y)),max(1.0,floor(r)),Color(c))
+    draw_circle(Vector2(floor(x-draw_offset),floor(y)),max(1.0,floor(r)),Color(c))
 
 func label_at(x,y,s,c,n):
-    draw_string(ThemeDB.fallback_font,Vector2(x-320,y),s,HORIZONTAL_ALIGNMENT_CENTER,640,n,Color(c))
+    draw_string(ThemeDB.fallback_font,Vector2(x-draw_offset-320,y),s,HORIZONTAL_ALIGNMENT_CENTER,640,n,Color(c))
 
 func _physics_process(_dt):
     if not testing:
@@ -183,6 +183,7 @@ func check_run():
     if not replay():
         get_tree().quit(1)
         return
+    check_expedition()
     print("CELL_TEST_OK")
     get_tree().quit()
 
@@ -279,6 +280,80 @@ func check_generated():
     assert(tap("ok") and choice==0)
     print("CELL_GENERATION_OK")
 
+func check_expedition():
+    saved = [0,0,20,0,0,5233,0,1,0,0,0]
+    resume_run()
+    assert(expedition and zone_length==3000 and tiles.size()==36)
+    assert(station_near())
+    open_shop()
+    assert(mode=="shop")
+    buy_upgrade()
+    assert(pulse_rank==1 and cells==12)
+    var save_file = FileAccess.open(save_path,FileAccess.READ)
+    assert(save_file.get_var()==saved)
+    save_file.close()
+    resume_run()
+    assert(pulse_rank==1 and cells==12)
+    assert(pointer_click(2,200,200)=="shoot")
+    launch_pulse()
+    assert(energy==89.0 and pulse_shots.size()==1)
+    var stock = [0,0,0,0,0,5233,0,1,0,0,0]
+    saved = stock
+    resume_run()
+    var visited = []
+    for step in range(15000):
+        if mode=="win":
+            assert(visited.size()==19)
+            print("CELL_EXPEDITION_OK ",visited.size()," sectors, ",step," ticks, ",lost," losses")
+            return
+        if mode=="dead":
+            pressed = {"ok":true}
+            update_game()
+            continue
+        var position_id = zone*10+sector
+        if not (position_id in visited):
+            visited.append(position_id)
+        var target = {}
+        var guard_wall = 0
+        for barrier in locks:
+            if barrier[3]==1 and barrier[0]>=px and barrier[0]-px<145:
+                guard_wall = barrier[0]
+        for enemy in foes:
+            if (boss and enemy.k==3) or (guard_wall>0 and enemy.guard==guard_wall and enemy.hp>0):
+                target = enemy
+                break
+        var axis = 1
+        var jump_now = false
+        var heal = false
+        if not target.is_empty():
+            var dx = target.x-px
+            var dy = py-12-target.y
+            axis = int(sign(dx))
+            if abs(dx)<13:
+                axis = 0
+                if dx!=0:
+                    face = int(sign(dx))
+            jump_now = (ground and dy>27) or (not ground and jumps<2 and vy>=-1 and dy>40)
+            heal = target.hp==1 and abs(dx)<47 and abs(dy)<42
+        else:
+            if ground:
+                for t in tiles:
+                    if t[1]==py and px>=t[0]-5 and px<=t[0]+t[2]+5:
+                        jump_now = t[0]+t[2]-px<22
+                        break
+                for v in vents:
+                    if v[0]-px>=8 and v[0]-px<40:
+                        jump_now = true
+            for e in foes:
+                if e.hp==1 and abs(e.x-px)<48 and abs(e.y-py+12)<42:
+                    heal = true
+                    break
+        held = {"right":axis>0,"left":axis<0,"hit":true,"jump":target.is_empty() or jump_now,"shoot":not target.is_empty()}
+        pressed = {"jump":jump_now,"eat":heal}
+        motion_step()
+        interpolate_frame(0.5)
+    assert(false,"Expedition replay failed")
+
 var zone = 0
 var room = 0
 var tick = 0
@@ -336,6 +411,272 @@ var combo_time = 0
 var wave_pending = false
 var mouse_x = -1.0
 
+var expedition = false
+var checkpoint_id = 0
+var zone_length = 3000
+var camera_x = 0.0
+var draw_offset = 0.0
+var pulse_rank = 0
+var sprint_rank = 0
+var pulse_cd = 0
+var pulse_shots = []
+var springs = []
+var vents = []
+var caches = []
+var locks = []
+var stations = []
+var sector = 0
+var spring_lift = 0
+var furthest_x = 0.0
+var arena_x = 3000
+var sector_names = [["Капсула","Ниши костного мозга","Мембранная шахта","Камера созревания","Лестница капилляров","Выход в ткани"],["Окраина отёка","Сеть капилляров","Кислотный тоннель","Споровой карман","Клапанная галерея","Разрыв оболочки"],["Наружный барьер","Узлы некроза","Камера давления","Перешеек","Защитная оболочка","Подход к ядру","Ядро OMEGA"]]
+var shelf_profiles = [[[246,199,154,223,248],[240,185,126,180,238],[251,203,156,111,225],[220,161,205,149,232],[249,193,148,185,248],[230,179,128,171,226]],[[241,188,140,196,243],[217,167,123,185,238],[254,206,156,108,224],[227,181,137,116,249],[234,180,130,182,237],[250,200,149,99,235]],[[230,181,132,180,216],[244,192,144,105,227],[217,169,123,175,229],[247,196,147,193,244],[226,177,128,173,218],[246,197,148,103,236]]]
+
+func station_near():
+    return expedition and checkpoint_id<stations.size() and abs(px-stations[checkpoint_id])<75 and py>=249 and not boss
+
+func set_sector():
+    if zone==0 and furthest_x<500 and px>=500:
+        tell("Второй прыжок открыт • Нажми пробел в воздухе")
+    if zone==0 and furthest_x<1500 and px>=1500:
+        tell("Рывок открыт • Shift или колёсико")
+    furthest_x = max(px,furthest_x)
+    var next_sector = min(sector_names[zone].size()-1,int(px/500))
+    if sector!=next_sector:
+        sector = next_sector
+        if duration<160:
+            tell(sector_names[zone][sector])
+    for i in range(checkpoint_id+1,stations.size()):
+        if px>=stations[i]-12 and py>=250:
+            checkpoint_id = i
+            hp = 7
+            energy = 100.0
+            checkpoint()
+            tell("Контрольная точка • [B] Улучшения")
+            cloud(stations[i],264,aqua,28)
+            tone(780,0.22)
+    if zone==2 and px>=arena_x+16 and not boss:
+        boss = true
+        age = 0
+        shots = []
+        spawn(3,[arena_x+230,285,240])
+        tell("Ядро OMEGA • Рывок, выстрел и ближний бой")
+    if zone<2 and px>=zone_length-32 and py>=230:
+        zone += 1
+        checkpoint_id = 0
+        start_expedition()
+
+func start_expedition():
+    mode = "play"
+    room = 0
+    age = 0
+    boss = false
+    phase = 1
+    zone_length = 3000
+    if zone==2:
+        zone_length = 3500
+    stations = [52,1052,2052]
+    if zone==2:
+        stations.append(2952)
+    px = stations[checkpoint_id]*1.0
+    py = 285.0
+    furthest_x = px
+    spring_lift = 0
+    prev_x = px
+    prev_y = py
+    lastx = px
+    lasty = py
+    vx = 0.0
+    vy = 0.0
+    ground = true
+    grace = 6
+    buffer = 0
+    jumps = 0
+    face = 1
+    burst = 0
+    delay = 0
+    swing = 0
+    hurt = 0
+    chain = 0
+    combo_time = 0
+    hp = 7
+    energy = 100.0
+    pulse_cd = 0
+    sector = int(px/500)
+    foes = []
+    shots = []
+    pulse_shots = []
+    sparks = []
+    trail = []
+    gems = []
+    tiles = []
+    springs = []
+    vents = []
+    caches = []
+    locks = []
+    build_expedition()
+    if zone==0 and checkpoint_id==0:
+        tell("A / D + пробел   •   ЛКМ / J удар   •   Q выстрел   •   B улучшения")
+    elif zone==1 and checkpoint_id==0:
+        tell("Сеть капилляров • Гейзеры предупреждают свечением")
+    elif zone==2 and checkpoint_id==0:
+        tell("Найди ядро. Верхний маршрут ведёт к тайникам.")
+    else:
+        tell("Мембрана восстановлена • B улучшения")
+    checkpoint()
+
+func build_expedition():
+    for part in range(6):
+        var start = part*500
+        var floor_width = 423+(zone*7+part*11)%34
+        if part==5:
+            floor_width = 500
+        tiles.append([start,285,floor_width])
+        var profile = shelf_profiles[zone][part]
+        var x_positions = [84,164,246,326,422]
+        for j in range(5):
+            var x = start+x_positions[j]+((run_seed+part*11+j*7)%13)-6
+            var y = profile[j]
+            var platform = [x,y,72+(part*17+j*9+zone*7)%26]
+            tiles.append(platform)
+            if j%2==0:
+                gems.append([x+platform[2]*0.5,y-25])
+            if (part>0 or zone>0) and (j==0 or j==3):
+                spawn((zone+part+j+run_seed%3)%3,platform)
+        if part%2==0 or zone>0:
+            springs.append([start+156+part*10,285])
+        if zone>0 and part%2==0:
+            vents.append([start+276,285,part*41+zone*21])
+        var cache_x = start+284
+        if part%2==1:
+            caches.append([cache_x,profile[2]-16,1])
+        if part>0:
+            spawn(0,[start+329,285,87])
+        if zone>0 and part%2==1:
+            var low = [start+125,285,90]
+            spawn(2,low)
+    for part in [2,4]:
+        var wall = part*500+395
+        var relay_x = part*500+277
+        var relay_y = shelf_profiles[zone][part][2]-17
+        var sealed = 1
+        if wall<px:
+            sealed = 0
+        locks.append([wall,relay_x,relay_y,sealed])
+        if sealed==1:
+            spawn(0,[wall-76,285,70])
+            foes[foes.size()-1].guard = wall
+            spawn(1,[wall-153,241,86])
+            foes[foes.size()-1].guard = wall
+    if zone==2:
+        tiles.append([arena_x,285,500])
+        tiles.append([arena_x+55,218,101])
+        tiles.append([arena_x+196,176,112])
+        tiles.append([arena_x+344,221,111])
+
+func open_shop():
+    if station_near():
+        switch_to("shop")
+    else:
+        tell("Улучшения доступны у светящихся контрольных точек")
+
+func buy_upgrade():
+    var cost = 8+pulse_rank*6
+    if choice==1:
+        cost = 10+sprint_rank*6
+    if choice==2:
+        switch_to("play")
+        return
+    if (choice==0 and pulse_rank>=2) or (choice==1 and sprint_rank>=2):
+        tone(155,0.12)
+        return
+    if cells<cost:
+        tone(155,0.12)
+        return
+    cells -= cost
+    if choice==0:
+        pulse_rank += 1
+    else:
+        sprint_rank += 1
+    checkpoint()
+    tone(920,0.18)
+
+func launch_pulse():
+    var cost = 13-pulse_rank*2
+    if pulse_cd>0 or energy<cost:
+        return
+    energy -= cost
+    pulse_cd = 19-pulse_rank*2
+    pulse_shots.append([px+face*13,py-15,face*10.0,41])
+    cloud(px+face*15,py-15,"9adbff",5)
+    tone(475,0.09)
+
+func update_pulses():
+    for i in range(pulse_shots.size()-1,-1,-1):
+        var pulse = pulse_shots[i]
+        pulse[0] += pulse[2]
+        pulse[3] -= 1
+        for e in foes:
+            var radius = 17
+            if e.k==3:
+                radius = 33
+            if e.hp>0 and abs(e.x-pulse[0])<radius and abs(e.y-pulse[1])<radius:
+                var before = e.hp
+                e.hp -= 1+int(pulse_rank==2)
+                if e.k==3 and ((before>16 and e.hp<=16) or (before>8 and e.hp<=8)):
+                    hp = min(7,hp+3)
+                    shots = []
+                    tell("Оболочка сброшена • Восстановлено 3 HP")
+                e.flash = 9
+                energy = min(100.0,energy+2)
+                cloud(e.x,e.y,"83e5ff",10)
+                pulse[3] = 0
+                break
+        if pulse[3]<=0:
+            pulse_shots.remove_at(i)
+
+func vent_phase(v):
+    return (age+v[2])%160
+
+func expedition_objects():
+    for p in springs:
+        if ground and abs(px-p[0])<12 and abs(py-p[1])<1:
+            vy = -12.1
+            spring_lift = 19
+            grace = 0
+            jumps = 1
+            ground = false
+            cloud(p[0],p[1]-3,aqua,16)
+            tone(782,0.13)
+    for v in vents:
+        if vent_phase(v)>=112 and abs(px-v[0])<19 and py>v[1]-89 and burst<=0:
+            damage(false)
+    for c in caches:
+        if c[2]==1 and abs(px-c[0])<32 and abs(py-12-c[1])<36 and swing>=11:
+            c[2] = 0
+            cells += 4
+            energy = 100.0
+            tell("Тайник вскрыт • +4 молекулы")
+            cloud(c[0],c[1],gold,22)
+            tone(950,0.16)
+    for lock in locks:
+        if lock[3]==0 or abs(px-lock[0])>230:
+            continue
+        var guards = 0
+        for e in foes:
+            if e.guard==lock[0] and e.hp>0:
+                guards += 1
+        var relay_hit = swing>=11 and abs(px-lock[1])<42 and abs(py-13-lock[2])<33
+        if guards==0 or relay_hit:
+            lock[3] = 0
+            cells += 3
+            cloud(lock[1],lock[2],aqua,19)
+            tell("Барьер открыт • +3 молекулы")
+            tone(975,0.17)
+        elif duration<=0 and abs(px-lock[0])<35:
+            tell("Убери двух стражей или разбей верхнее реле")
+    set_sector()
+
 func room_roll(slot, limit):
     var n = (run_seed+9733*(zone*11+room+1)+6197*(branch+1)+1499*slot)%65521
     return ((n*n+1013*slot+127)%65521)%limit
@@ -386,13 +727,22 @@ func pointer_click(button,x,y):
     var on_menu = pointer_move(x,y)
     if mode=="play":
         if button==1:
-            if x>=604 and y>=0 and y<=30:
+            if expedition and x>=530 and x<575 and y>=0 and y<=44:
+                pressed["shop"] = true
+            elif x>=604 and y>=0 and y<=44:
                 pressed["esc"] = true
-            elif x>=552 and x<601 and y>=0 and y<=30:
+            elif ((expedition and x>=576) or (not expedition and x>=552)) and x<604 and y>=0 and y<=44:
                 pressed["book"] = true
             else:
                 return "mouse_hit"
         elif button==2:
+            if expedition:
+                var has_target = false
+                for e in foes:
+                    if e.k!=3 and e.hp==1 and abs(e.x-px)<61 and abs(e.y-py+12)<48:
+                        has_target = true
+                if not has_target:
+                    return "shoot"
             return "eat"
         elif button==3 or button==4:
             return "dash"
@@ -416,11 +766,15 @@ func spawn(k,t):
     var y = t[1]-11
     if k == 3:
         x = 440
+        if expedition:
+            x += arena_x
         y = 243
-    foes.append({"k":k,"x":x,"y":y,"ox":x,"oy":y,"home":x,"base":y,"span":t[2]*0.5-11,"hp":life,"cool":75+room_roll(int(x)%13,31)*int(run_seed>0),"flash":0,"dir":1})
+    foes.append({"k":k,"x":x,"y":y,"ox":x,"oy":y,"home":x,"base":y,"guard":0,"span":t[2]*0.5-11,"hp":life,"cool":75+room_roll(int(x)%13,31)*int(run_seed>0),"flash":0,"dir":1})
 
 func checkpoint():
     saved = [zone,room,cells,lost,stamp,run_seed,branch]
+    if expedition:
+        saved = [zone,0,cells,lost,stamp,run_seed,0,1,checkpoint_id,pulse_rank,sprint_rank]
     if not persist(saved):
         if duration<=0:
             tell("Сохранение доступно только до закрытия игры.")
@@ -500,6 +854,14 @@ func resume_run():
     stamp = saved[4]
     run_seed = 0
     branch = 0
+    expedition = saved.size()==11
+    if expedition:
+        run_seed = saved[5]
+        checkpoint_id = saved[8]
+        pulse_rank = saved[9]
+        sprint_rank = saved[10]
+        start_expedition()
+        return
     if saved.size()==7:
         run_seed = saved[5]
         branch = saved[6]
@@ -531,7 +893,7 @@ func damage(fall):
 func collect():
     cells += 1
     energy = min(100.0,energy+12)
-    if cells%8 == 0:
+    if not expedition and cells%8 == 0:
         hp = min(7,hp+1)
     tone(986,0.1)
 
@@ -541,14 +903,20 @@ func fire(e,a,s):
 func combat():
     var eat = tap("eat")
     if (down("hit") or down("mouse_hit") or tap("mouse_hit")) and swing <= 0 and burst <= 0:
-        if (down("mouse_hit") or tap("mouse_hit")) and abs(mouse_x-px)>4:
+        if (down("mouse_hit") or tap("mouse_hit")) and abs(mouse_x+camera_x-px)>4:
             face = 1
-            if mouse_x<px:
+            if mouse_x+camera_x<px:
                 face = -1
         swing = 21
+        if expedition:
+            swing = 18
         tone(216,0.09)
     for i in range(foes.size()-1,-1,-1):
         var e = foes[i]
+        if expedition and abs(e.home-px)>460 and e.k!=3:
+            continue
+        if expedition and boss and e.k!=3:
+            continue
         e.flash -= 1
         e.cool -= 1
         if e.k == 0:
@@ -574,6 +942,8 @@ func combat():
             if e.hp <= 8:
                 phase = 3
             e.x = 320+cos(age*(0.012+phase*0.004))*167
+            if expedition:
+                e.x += arena_x-42
             e.y = 222+cos(age*0.04)*32
         var dx = e.x-px
         var dy = e.y-py+12
@@ -592,7 +962,7 @@ func combat():
                 if phase > 1:
                     for j in range(phase*3):
                         fire(e,age*0.05+j*6.283185/(phase*3),1.45)
-                if phase == 3 and gems.size()<10:
+                if phase == 3 and (not expedition or age%3==0):
                     gems.append([e.x,265])
         var extra = 0
         if e.k == 3:
@@ -604,7 +974,7 @@ func combat():
             e.hp = 0
             eat = false
             cloud(e.x,e.y,"83ffe5",20)
-        elif swing >= 14 and e.flash <= 0 and abs(dx)<51+extra and dx*face > -17-extra and abs(dy)<35+extra:
+        elif swing >= 14-3*int(expedition) and e.flash <= 0 and abs(dx)<51+extra and dx*face > -17-extra and abs(dy)<35+extra:
             e.hp -= 1
             if e.k==3 and (e.hp==16 or e.hp==8):
                 hp = min(7,hp+3)
@@ -625,11 +995,11 @@ func combat():
                     energy = 100.0
                     hp = min(7,hp+1)
                     tell("Серия ×2 • +1 HP и полный ATP")
-            if boss:
+            if e.k==3:
                 mode = "win"
                 tone(1245,0.7)
                 return
-            if foes.size() == 0:
+            if not expedition and foes.size() == 0:
                 if wave_pending:
                     wave_pending = false
                     spawn((room+zone)%3,tiles[3])
@@ -651,7 +1021,7 @@ func combat():
         b[0] += b[2]
         b[1] += b[3]
         var shot_dx = b[0]-px
-        if run_seed>0 and swing>=14 and abs(shot_dx)<54 and shot_dx*face>=0 and abs(b[1]-py+13)<30:
+        if run_seed>0 and swing>=14-3*int(expedition) and abs(shot_dx)<54 and shot_dx*face>=0 and abs(b[1]-py+13)<30:
             shots.remove_at(i)
             energy = min(100.0,energy+5)
             cloud(b[0],b[1],aqua,6)
@@ -659,7 +1029,7 @@ func combat():
         elif abs(b[0]-px)<11 and abs(b[1]-py+12)<14 and burst <= 0:
             damage(false)
             shots.remove_at(i)
-        elif b[0]<0 or b[0]>640 or b[1]<0 or b[1]>360:
+        elif abs(b[0]-px)>720 or b[0]<0 or (not expedition and b[0]>640) or b[1]<0 or b[1]>360:
             shots.remove_at(i)
 
 func play():
@@ -677,6 +1047,8 @@ func play():
     grace -= 1
     energy = min(100.0,energy+0.19)
     var axis = 0
+    pulse_cd -= 1
+    spring_lift -= 1
     if down("left"):
         axis -= 1
     if down("right"):
@@ -689,8 +1061,11 @@ func play():
     if burst <= 0:
         if axis != 0 and (swing<=0 or not down("mouse_hit")):
             face = axis
-        vx = move_toward(vx,axis*3.1,0.54)
-        if buffer>0 and (grace>0 or (jumps<2 and (zone>0 or room>=5))):
+        var speed = 3.1
+        if expedition:
+            speed = 4.25+sprint_rank*0.32
+        vx = move_toward(vx,axis*speed,0.64-0.10*int(not expedition))
+        if buffer>0 and (grace>0 or (jumps<2 and (zone>0 or room>=5 or (expedition and furthest_x>=500)))):
             if grace>0:
                 jumps = 1
             else:
@@ -701,21 +1076,33 @@ func play():
             vy = -9.1
             cloud(px,py,"7ffff2",7)
             tone(551,0.13)
-        if not down("jump") and vy < -4:
+        if not down("jump") and spring_lift<=0 and vy < -4:
             vy = -4
         vy = min(10.0,vy+0.48)
-        if tap("dash") and delay<=0 and energy>=25 and (zone>1 or (zone==1 and room>=5)):
+        if tap("dash") and delay<=0 and energy>=25 and (zone>1 or (zone==1 and room>=5) or (expedition and (zone>0 or furthest_x>=1500))):
             energy -= 25
             burst = 10
             delay = 32
+            if expedition:
+                delay = 27-sprint_rank*3
             vx = face*10.0
             vy = 0
             tone(145,0.19)
     if burst > 0:
         cloud(px,py-10,"5ffff0",3)
-    elif delay == 22:
+    elif delay == 22 and not expedition:
         vx = face*3
-    px = clamp(px+vx,10,627)
+    if expedition:
+        var next_x = clamp(px+vx,10,zone_length-12)
+        for lock in locks:
+            if lock[3]==1 and px<=lock[0]-12 and next_x>lock[0]-12:
+                next_x = lock[0]-12
+                vx = 0
+        px = next_x
+        if boss:
+            px = max(px,arena_x+12)
+    else:
+        px = clamp(px+vx,10,627)
     var old = py
     py += vy
     ground = false
@@ -734,7 +1121,15 @@ func play():
         if abs(px-g[0])<17 and abs(py-12-g[1])<24:
             gems.remove_at(i)
             collect()
+    if expedition:
+        if down("shoot") or tap("shoot"):
+            launch_pulse()
+        update_pulses()
     combat()
+    if expedition:
+        if mode=="play":
+            expedition_objects()
+        return
     if mode=="play" and foes.size()==0 and px>=597:
         if has_fork() and ground and abs(py-217)<2:
             exit_room(1)
@@ -750,6 +1145,14 @@ func options():
         return ["Вернуться","Настройки","Атлас","В главное меню"]
     if mode == "settings":
         return ["Звук   "+str(volume)+" / 5","Эффекты   "+["низкие","высокие"][detail],"Сменить режим экрана","Назад"]
+    if mode == "shop":
+        var pulse_label = "Импульс   "+str(pulse_rank)+"/2   •   "+str(8+pulse_rank*6)+" ◆"
+        var move_label = "Подвижность   "+str(sprint_rank)+"/2   •   "+str(10+sprint_rank*6)+" ◆"
+        if pulse_rank==2:
+            pulse_label = "Импульс   •   Макс."
+        if sprint_rank==2:
+            move_label = "Подвижность   •   Макс."
+        return [pulse_label,move_label,"Вернуться"]
     if mode == "confirm":
         return ["Отмена","Начать заново"]
     return []
@@ -779,7 +1182,9 @@ func update_game():
             if p[4]<=0:
                 sparks.remove_at(i)
     if mode=="play":
-        if tap("esc"):
+        if tap("shop"):
+            open_shop()
+        elif tap("esc"):
             switch_to("pause")
         elif tap("book"):
             prior = "play"
@@ -801,7 +1206,7 @@ func update_game():
             switch_to(prior)
         return
     if tap("esc"):
-        if mode=="pause":
+        if mode=="pause" or mode=="shop":
             switch_to("play")
         elif mode=="settings":
             switch_to(prior)
@@ -816,7 +1221,9 @@ func update_game():
     if tap("ok"):
         var item = items[choice]
         tone(660,0.12)
-        if mode=="settings":
+        if mode=="shop":
+            buy_upgrade()
+        elif mode=="settings":
             if choice==0:
                 volume = (volume+1)%6
             elif choice==1:
@@ -828,7 +1235,11 @@ func update_game():
         elif item=="Новая игра" and saved.size()>0:
             switch_to("confirm")
         elif item=="Новая игра" or item=="Начать заново":
-            saved = [0,0,0,0,0,new_seed(),0]
+            var seed = new_seed()
+            if seed==0:
+                saved = [0,0,0,0,0,0,0]
+            else:
+                saved = [0,0,0,0,0,seed,0,1,0,0,0]
             resume_run()
         elif item=="Продолжить":
             resume_run()
@@ -907,6 +1318,9 @@ func interpolate_frame(fraction):
     draw_x = prev_x+(px-prev_x)*blend
     draw_y = prev_y+(py-prev_y)*blend
     clock_fx = tick+fraction
+    camera_x = 0.0
+    if expedition and mode!="menu":
+        camera_x = clamp(draw_x-280.0,0.0,zone_length-640.0)
 
 func fleck(x,y,r,c):
     box(x-r,y,r*2+1,1,c)
@@ -924,7 +1338,7 @@ func backdrop():
     var tone_mid = ["68204b","095062","781936"][zone]
     var lit = ["ff846f","5cffdc","ff435c"][zone]
     var shadow = ["130f23","041429","130b1b"][zone]
-    var shift = draw_x*0.09
+    var shift = (draw_x-int(draw_x/840)*840)*0.09
     var tm = clock_fx*0.012
     box(0,0,640,360,sky)
     for i in range(10):
@@ -1072,8 +1486,8 @@ func avatar(x,y,s):
         var eye_x = hx+(side*2.2+0.46*f)*sx
         box(eye_x-0.65*s,hy+sy*(0.96-blink*0.5),1.35*s,blink*sy,aqua)
         box(eye_x-0.65*s,hy+sy*(0.96-blink*0.5),s,s*0.72,milk)
-    if swing>=10 and s==2:
-        var prog = clamp((21-swing+blend)/12.0,0.0,1.0)
+    if swing>=10-3*int(expedition) and s==2:
+        var prog = clamp((21-3*int(expedition)-swing+blend)/12.0,0.0,1.0)
         var arc = -1.52+prog*3.35
         for i in range(27):
             var a = arc-i*0.064
@@ -1130,9 +1544,9 @@ func creature(e):
         disc(iris_x,iris_y,7,"260e2d")
         box(iris_x-2,iris_y-8,4,16,"260e2d")
         disc(iris_x-5,iris_y-5,3,milk)
-        box(195,48,252,4,"441931")
-        box(195,48,e.hp*10.5,4,red)
-        label_at(320,44,"OMEGA   /   ФАЗА "+str(phase),milk,10)
+        box(draw_offset+195,55,252,4,"441931")
+        box(draw_offset+195,55,max(0,e.hp)*10.5,4,red)
+        label_at(draw_offset+320,51,"OMEGA   /   ФАЗА "+str(phase),milk,10)
     else:
         for side in range(-1,2,2):
             for j in range(7):
@@ -1161,28 +1575,151 @@ func creature(e):
             var a = i*0.4488+tm*0.09
             box(x+cos(a)*d,y+sin(a)*d,2,2,gold)
 
+func visible_x(x,margin):
+    return not expedition or (x>=camera_x-margin and x<=camera_x+640+margin)
+
+func draw_expedition_objects():
+    for s in springs:
+        if visible_x(s[0],26):
+            var bounce = sin(clock_fx*0.15+s[0])*2
+            halo(s[0],s[1]-7,21,aqua)
+            box(s[0]-13,s[1]-5,26,6,"0a344e")
+            box(s[0]-10,s[1]-8+bounce,20,3,aqua)
+            label_at(s[0],s[1]-13+bounce,"↑",milk,13)
+    for v in vents:
+        if visible_x(v[0],46):
+            var warm = vent_phase(v)
+            box(v[0]-14,v[1]-3,28,5,"a32c50")
+            if warm>=84:
+                var height = 18+(warm-84)*0.45
+                var color_fx = gold
+                if warm>=112:
+                    height = 84+sin(clock_fx*0.27)*6
+                    color_fx = red
+                halo(v[0],v[1]-height*0.5,height*0.65,color_fx)
+                for j in range(7):
+                    var x = v[0]+sin(j+clock_fx*0.18)*9
+                    box(x,v[1]-height*0.85,3,height*0.85,color_fx+"77")
+                    disc(x,v[1]-height*(0.39+j*0.096),2+j%3,color_fx)
+    for c in caches:
+        if c[2]>0 and visible_x(c[0],32):
+            halo(c[0],c[1],27,gold)
+            box(c[0]-13,c[1]-7,26,13,"4c2954")
+            box(c[0]-12,c[1]-8,24,2,gold)
+            box(c[0]-3,c[1]-2,6,6,gold)
+            box(c[0]-1,c[1]-1,2,4,"5d3e42")
+    for lock in locks:
+        if lock[3]==1 and visible_x(lock[0],185):
+            box(lock[0]-5,46,10,239,"f24a7448")
+            box(lock[0]-2,46,4,239,"ff7198")
+            for j in range(12):
+                var y = 52+j*19+sin(clock_fx*0.17+j)*3
+                box(lock[0]-8,y,16,2,"ffb18e")
+            halo(lock[1],lock[2],24,gold)
+            disc(lock[1],lock[2],9,"723d56")
+            disc(lock[1],lock[2],5,gold)
+            label_at(lock[1],lock[2]-14,"РЕЛЕ",gold,10)
+    for x in stations:
+        if visible_x(x,42):
+            halo(x,260,39,aqua)
+            box(x-12,274,24,11,"14617a")
+            disc(x,263,9,"1f8294")
+            disc(x,263,4+sin(clock_fx*0.08)*1.5,milk)
+            label_at(x,245,"B  /  УЗЕЛ",aqua,11)
+    if not boss and visible_x(zone_length-30,44):
+        halo(zone_length-30,257,36,aqua)
+        label_at(zone_length-30,258,">",milk,20)
+    for p in pulse_shots:
+        if visible_x(p[0],22):
+            var direction = p[2]/10.0
+            halo(p[0],p[1],16,"74e9ff")
+            box(p[0]-6-direction*6,p[1]-1,13,3,"74e9ff88")
+            box(p[0]-4,p[1]-2,9,5,aqua)
+            box(p[0],p[1]-2,4,4,milk)
+
+func hud_expedition():
+    box(0,0,640,45,ink+"f5")
+    box(0,44,640,1,"2b4a63")
+    for k in range(7):
+        var x = 14+k*16
+        var c = "263348"
+        if hp>k:
+            c = "ff5b83"
+        box(x,10,12,8,c)
+        box(x+1,9,10,1,c)
+        box(x+2,18,8,2,c)
+        box(x+2,11,7,1,milk+"69")
+    box(14,28,124,5,"293853")
+    box(14,28,energy*1.24,5,aqua)
+    label_at(153,34,"ATP",aqua,9)
+    label_at(321,16,level_names[zone]+"   /   "+sector_names[zone][sector],milk,12)
+    box(204,24,234,3,"294056")
+    box(204,24,234*px/zone_length,3,aqua)
+    for x in stations:
+        var marker = 204+234*x/zone_length
+        box(marker,22,2,7,milk)
+    if chain>1 and combo_time>0:
+        label_at(321,41,"СЕРИЯ ×"+str(chain),gold,10)
+    label_at(495,24,"◆ "+str(cells),gold,13)
+    var shop_color = "273149"
+    if station_near():
+        shop_color = "167083"
+    box(530,7,44,27,shop_color)
+    label_at(552,24,"УЗЕЛ",milk,10)
+    box(577,7,24,27,"164052")
+    label_at(589,24,"T",aqua,13)
+    box(605,7,27,27,"164052")
+    label_at(618,24,"Ⅱ",aqua,14)
+    if duration>0:
+        box(41,310,558,28,ink+"f1")
+        box(41,310,3,28,aqua)
+        label_at(320,329,message,milk,12)
+
+func draw_shop():
+    box(178,72,284,256,"101d32")
+    box(178,72,284,2,aqua)
+    label_at(320,108,"УЗЕЛ ВОССТАНОВЛЕНИЯ",milk,19)
+    label_at(320,139,"ДОСТУПНО    ◆ "+str(cells),gold,13)
+    var rows = options()
+    for i in range(rows.size()):
+        var c = "273149"
+        if choice==i:
+            c = "166178"
+        box(216,160+i*31,208,27,c)
+        label_at(320,178+i*31,rows[i],milk,12)
+    label_at(320,272,"Импульс снижает расход ATP. II ранг даёт +1 урон.",aqua,10)
+    label_at(320,291,"Подвижность ускоряет бег и перезарядку рывка.",aqua,10)
+    label_at(320,313,"Мышь или Enter   •   Esc закрыть",milk,10)
+
 func world():
+    draw_offset = camera_x
     for t in tiles:
-        tissue(t)
-    var gate = red
-    if foes.size()==0:
-        gate = aqua
-    halo(607,258,41,gate)
-    for i in range(34):
-        var a = i*0.1848+clock_fx*0.025
-        disc(607+cos(a)*15,257+sin(a)*25,2+sin(a*3+clock_fx*0.09),gate)
-    label_at(607,262,">",gate,15)
-    if has_fork():
-        var upper = red
+        if visible_x(t[0]+t[2]*0.5,t[2]*0.5+16):
+            tissue(t)
+    if expedition:
+        draw_expedition_objects()
+    else:
+        var gate = red
         if foes.size()==0:
-            upper = gold
-        halo(608,196,29,upper)
-        for i in range(20):
-            var a = i*0.314+clock_fx*0.033
-            disc(608+cos(a)*13,196+sin(a)*20,2,upper)
-        label_at(565,190,"ОЧАГ",upper,10)
-        label_at(568,253,"ОБХОД",gate,10)
+            gate = aqua
+        halo(607,258,41,gate)
+        for i in range(34):
+            var a = i*0.1848+clock_fx*0.025
+            disc(607+cos(a)*15,257+sin(a)*25,2+sin(a*3+clock_fx*0.09),gate)
+        label_at(607,262,">",gate,15)
+        if has_fork():
+            var upper = red
+            if foes.size()==0:
+                upper = gold
+            halo(608,196,29,upper)
+            for i in range(20):
+                var a = i*0.314+clock_fx*0.033
+                disc(608+cos(a)*13,196+sin(a)*20,2,upper)
+            label_at(565,190,"ОЧАГ",upper,10)
+            label_at(568,253,"ОБХОД",gate,10)
     for g in gems:
+        if not visible_x(g[0],23):
+            continue
         var y = g[1]+sin(clock_fx*0.07+g[0])*3
         halo(g[0],y,17,gold)
         var w = 1+abs(sin(clock_fx*0.055+g[0]))*3
@@ -1191,8 +1728,11 @@ func world():
             box(g[0]-width,y+j,width*2,1,gold)
         box(g[0]-1,y-3,1,6,milk)
     for e in foes:
-        creature(e)
+        if visible_x(e.x,72):
+            creature(e)
     for b in shots:
+        if not visible_x(b[0],22):
+            continue
         var bx = b[0]-b[2]*(1-blend)
         var by = b[1]-b[3]*(1-blend)
         if shots.size()<28:
@@ -1217,6 +1757,10 @@ func world():
             disc(draw_x+cos(a)*death*1.6,draw_y-13+sin(a)*death*1.6,4-death*0.14,aqua)
     for p in sparks:
         box(p[0]-p[2]*(1-blend),p[1]-p[3]*(1-blend),2,2,p[5])
+    draw_offset = 0.0
+    if expedition:
+        hud_expedition()
+        return
     box(0,0,640,31,ink+"dd")
     for i in range(7):
         var c = "45314c"
@@ -1248,12 +1792,16 @@ func world():
         label_at(320,331,message,milk,12)
 
 func render_game():
+    draw_offset = 0.0
     backdrop()
-    if mode=="play" or mode=="pause" or mode=="dead" or mode=="win":
+    if mode=="play" or mode=="pause" or mode=="dead" or mode=="win" or mode=="shop":
         world()
         if mode=="play" or (mode=="dead" and death<27):
             return
     box(0,0,640,360,ink+"a4")
+    if mode=="shop":
+        draw_shop()
+        return
     if mode=="atlas":
         label_at(320,57,"АТЛАС   /   CELL-01",aqua,22)
         for i in range(atlas.size()):
