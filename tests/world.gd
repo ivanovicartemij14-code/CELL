@@ -81,5 +81,76 @@ func run():
                 frames.append(Time.get_ticks_usec()-start)
         frames.sort()
         print("WORLD_FRAME quality=",quality," p50_us=",frames[60]," p95_us=",frames[113]," peak_chunks=",peak)
+    replay(scene)
     print("WORLD_OK")
     quit()
+
+func replay(s):
+    s.switch_to("menu")
+    s.world_write([])
+    s.held.clear()
+    s.choice = s.options().find("Открытый мир")
+    s.pressed = {"ok":true}
+    s.motion_step()
+    var i = 0
+    var step = 0
+    for frame in range(14500):
+        if s.mode=="win":
+            assert(s.genes.size()==7)
+            print("WORLD_NATIVE_WIN ticks=",frame," deaths=",s.lost)
+            return
+        if s.mode=="dead":
+            s.pressed = {"ok":true}
+            s.motion_step()
+            step = 0
+            continue
+        if s.genes.has(i):
+            print("WORLD_UNLOCK ",i," ",frame)
+            i += 1
+            step = 0
+            continue
+        var x = s.wx(i)+130
+        var y = s.wy(i)+462
+        s.pressed = {}
+        s.held = {}
+        if i==3 and s.region<3 and s.region!=0:
+            s.pressed = {"map":true}
+            s.motion_step()
+            s.pressed = {}
+            s.pointer_click(1,116,125)
+            s.motion_step()
+            continue
+        if i==3 and s.region==0:
+            s.pressed = {"down":true}
+            s.motion_step()
+            continue
+        if i==s.region and i<4:
+            var t = s.ledges[i][step]
+            x = s.wx(i)+t[0]+36
+            y = s.wy(i)+t[1]
+            if s.ground and abs(s.py-y)<1 and abs(s.px-x)<33 and step<2:
+                step += 1
+                continue
+            if s.ground and s.py-y>92:
+                step = maxi(0,step-1)
+                continue
+        if i>=4:
+            x = s.wx(i)+735
+        var dx = x-s.px
+        var distance = 99999
+        for e in s.foes:
+            if abs(e.x-s.px)<350 and abs(e.y-s.py)<290 and (not s.boss or e.k==3):
+                var d = Vector2(e.x-s.px,e.y-s.py).length()
+                if d<distance:
+                    distance = d
+                    s.pointer_move(e.x-s.camera_x,e.y-s.camera_y)
+        var jump = (i==s.region and i<4 and s.py>y+1 and abs(dx)<160) or (s.boss and frame%65<9)
+        s.held = {"right":dx>12,"left":dx< -12,"jump":true,"mouse_hit":distance<99999,"shoot":distance<99999}
+        s.pressed = {"jump":s.ground and jump,"eat":true}
+        for b in s.shots:
+            if abs(s.px-b[0])<30 and abs(s.py-13-b[1])<28:
+                s.pressed["parry"] = true
+        s.motion_step()
+        s.interpolate_frame(1)
+    print("WORLD_STUCK ",s.region," ",s.px," ",s.py," ",s.genes)
+    assert(false)

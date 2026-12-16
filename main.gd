@@ -748,7 +748,7 @@ var shelf_profiles = [[[246,199,154,223,248],[240,185,126,180,238],[251,203,156,
 
 func station_near():
     if roaming:
-        return near_node() and not boss
+        return not vault and near_node() and not boss
     return expedition and checkpoint_id<stations.size() and abs(px-stations[checkpoint_id])<75 and py>=249 and not boss
 
 func set_sector():
@@ -1293,10 +1293,13 @@ func open_panel(panel):
 
 func panel_input():
     if mode=="play":
+        if roaming and tap("up") and not boss and (vault or at_secret()):
+            toggle_vault()
+            return
         if roaming and lift_to>=0:
             ride_lift()
             return
-        if roaming and near_node() and (tap("up") or tap("down")):
+        if roaming and not vault and near_node() and (tap("up") or tap("down")):
             var other = region_at(px,py+chunk_h*(1-2*int(tap("up"))))
             if other>=0:
                 if accessible(other):
@@ -1690,6 +1693,22 @@ func combat():
                     e.y = wy(region)+245+sin(age*0.064)*152
         var dx = e.x-px
         var dy = e.y-py+12
+        if roaming and e.k!=3:
+            var habitat = int(e.uid/100)
+            if habitat==1 and e.k==1:
+                e.y += sin(age*0.02)*33
+            elif habitat==2 and e.k==2:
+                e.y -= abs(sin(age*0.042))*31
+            elif habitat==3 and e.k==0 and age%110<24:
+                e.x = e.home+sin(age*0.12)*e.span
+            elif habitat==4 and e.k==1:
+                e.x = e.home+cos(age*0.067)*56
+            elif habitat==5 and e.k==2:
+                e.y = e.base-60+sin(age*0.034)*59
+            elif habitat==6 and e.k==0:
+                e.y = e.base-abs(sin(age*0.055))*28
+            dx = e.x-px
+            dy = e.y-py+12
         if e.k > 0 and e.cool <= 0:
             var a = atan2(-dy,-dx)
             fire(e,a,2.1+branch*0.38)
@@ -1885,7 +1904,9 @@ func play():
                 next_x = lock[0]-12
                 vx = 0
         px = next_x
-        if roaming and boss:
+        if roaming and vault:
+            px = clamp(px,wx(region)+320,wx(region)+930)
+        elif roaming and boss:
             px = clamp(px,wx(region)+534,wx(region)+1256)
         elif boss:
             px = max(px,arena_x+12)
@@ -2285,6 +2306,8 @@ func creature(e):
     var c = [red,"60bdff","cf7aff","ff365c"][e.k]
     if roaming:
         c = hues[region]
+        if e.k!=3:
+            c = hues[int(e.uid/100)]
         if e.k==3 and region==6:
             c = red
     var dark = ["631139","183068","48155b","510d2a"][e.k]
@@ -2668,6 +2691,10 @@ func button(i,title):
     var edge = "243f50"
     var fill = "102436"
     var c = "b9d1da"
+    if mode=="menu" and title=="Открытый мир":
+        c = gold
+        edge = gold
+        fill = "332633"
     if i==choice:
         edge = ui_tint
         fill = "124350"
@@ -2680,6 +2707,8 @@ func button(i,title):
     if choice==i:
         box(x+3,y+5,2,h-10,ui_tint)
         glyph("arrow",x+17,y+h*0.5,ui_tint)
+    if mode=="menu" and title=="Открытый мир":
+        fleck(x+w-16,y+14,4,gold)
     if mode=="settings" and i==4:
         label_at(x+91,y+20,title,c,14)
         label_at(x+235,y+20,["По зоне","Костный мозг","Лимфа","Очаг","Сумерки","Хлорофилл"][theme_id],ui_tint,13)
@@ -2782,6 +2811,8 @@ func map_drawing(x,y,w,h,compact):
     disc(mx,my,3,ui_light)
 
 func location_text():
+    if roaming and vault:
+        return relics[region]
     if roaming:
         return region_names[region]
     if expedition:
@@ -2858,8 +2889,12 @@ func hud():
                 label_at(320,64,guardian_name()+"    /    ФАЗА "+str(phase),milk,10)
                 box(200,68,240,4,"43162c")
                 box(200,68,max(0,e.hp)*10,4,red)
+    if roaming:
+        plate(8,76,95,16,"081925","254553")
+        label_at(55,88,"E   ЗАРЯД",gold,9)
+        box(12,90,87*min(1.0,charging/24.0),1,gold)
     if chain>1 and combo_time>0:
-        label_at(78,69,"СЕРИЯ  ×"+str(chain),gold,11)
+        label_at(78,108,"СЕРИЯ  ×"+str(chain),gold,11)
     if duration>0:
         var t = min(ease_out(ui_notice_age/0.24),ease_out(duration/16.0))
         if detail==0:
@@ -3098,6 +3133,7 @@ func enter_world():
     start_expedition()
 
 func land_world():
+    vault = false
     lift_to = -1
     region = anchor
     zone = region%3
@@ -3236,6 +3272,9 @@ func evolve(i):
         tell("Мутация   •   "+gene_titles[i])
 
 func world_tick():
+    if vault:
+        vault_tick()
+        return
     if genes.find(2)>=0 and age%600==0 and hurt<=0:
         hp = min(7,hp+1)
         feeding = 22
@@ -3288,13 +3327,11 @@ func world_tick():
         energy = min(100,energy+0.08)
     if abs(local-hazards[region])<42 and py>wy(region)+437 and burst<=0 and danger(region):
         damage(false)
-    if py<wy(region)+130 and abs(local-secret_x[region])<63 and depleted.find(region*100+92)<0:
-        cells += 9
-        depleted.append(region*100+92)
-        tell("Секрет • "+relics[region]+"  +9")
-        save_world()
 
 func world_art():
+    if vault:
+        vault_art()
+        return
     for i in active_chunks:
         if i<4 and genes.find(i)<0:
             var gene = ledges[i][2]
@@ -3482,11 +3519,13 @@ func draw_landmarks(i):
         if danger(i):
             halo(hx,y+454,42,red)
     var sx = x+secret_x[i]
-    if visible_x(sx,70) and depleted.find(i*100+92)<0:
+    if visible_x(sx,70):
         plate(sx-59,y+49,118,69,"090e20",c)
         for n in range(12):
             box(sx-56+n*10,y+52,6,63,c+"42")
         fleck(sx,y+90,5,gold)
+        if i==region and at_secret():
+            label_at(sx,y+77,"W • Войти",milk,11)
     if boss and i==region:
         for edge in [x+522,x+1268]:
             box(edge-4,y,8,462,"ff426588")
@@ -3556,3 +3595,66 @@ func guardian_name():
     if roaming and region==5:
         return "МЕДУЗА"
     return "OMEGA"
+
+var vault = false
+var vault_routes = [[400,515,640,760,868],[440,555,656,540,406],[390,512,620,718,605],[435,529,417,537,683],[450,593,714,810,692],[429,565,708,592,464],[461,576,707,820,705]]
+
+func at_secret():
+    return abs(px-wx(region)-secret_x[region])<56 and abs(py-wy(region)-119)<20
+
+func toggle_vault():
+    vault = not vault
+    shots = []
+    pulse_shots = []
+    trail = []
+    vx = 0
+    vy = 0
+    ground = true
+    burst = 0
+    hurt = 40
+    active_chunks = []
+    if vault:
+        tiles = []
+        foes = []
+        gems = []
+        caches = []
+        px = wx(region)+348
+        py = wy(region)+462
+        tiles.append([wx(region)+300,py,320])
+        tiles.append([wx(region)+620,py,320])
+        for j in range(5):
+            tiles.append([wx(region)+vault_routes[region][j]-49,py-63*(j+1),98])
+        tell("Скрытый архив   •   Доберитесь до реликвии   •   W выход")
+    else:
+        px = wx(region)+secret_x[region]
+        py = wy(region)+119
+        stream_chunks()
+    prev_x = px
+    prev_y = py
+    tone(536,0.2)
+
+func vault_tick():
+    if abs(px-wx(region)-vault_routes[region][4])<42 and abs(py-wy(region)-147)<25 and depleted.find(region*100+92)<0:
+        depleted.append(region*100+92)
+        cells += 9
+        cloud(px,py-15,gold,22)
+        save_world()
+        tell(relics[region]+"  +9 молекул   •   W выход")
+
+func vault_art():
+    var x = wx(region)
+    var y = wy(region)
+    var c = hues[region]
+    for side in [302,939]:
+        box(x+side,y,7,462,c)
+        for k in range(14):
+            box(x+side-6,y+k*33,18,8,"254559")
+    for j in range(5):
+        var tx = x+vault_routes[region][j]
+        var ty = y+399-63*j
+        box(tx-49,ty-3,98,3,c)
+        if j==4 and depleted.find(region*100+92)<0:
+            halo(tx,ty-28,28,gold)
+            fleck(tx,ty-28+sin(clock_fx*0.07)*5,10,gold)
+            label_at(tx,ty-54,relics[region],milk,12)
+    label_at(x+370,y+419,"W • Выйти",milk,11)
