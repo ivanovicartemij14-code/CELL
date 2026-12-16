@@ -1,0 +1,34 @@
+name: Profile CELL
+on:
+  push:
+    branches: [perf-lab]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: a70d7ba9e16f4b691a4c5af07b65665abcbb4841
+          path: reference
+      - run: |
+          set -euo pipefail
+          mv reference "$RUNNER_TEMP/reference"
+          curl -fsSL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip -o /tmp/g.zip
+          unzip -q /tmp/g.zip -d /tmp
+          mv /tmp/Godot_v4.4.1-stable_linux.x86_64 /tmp/godot
+          chmod +x /tmp/godot
+          cp tests/profile.gd "$RUNNER_TEMP/reference/tests/"
+          lscpu | grep 'Model name'
+          for path in "$RUNNER_TEMP/reference" "$PWD"; do
+            /tmp/godot --headless --path "$path" --import
+          done
+          for setting in before; do
+            path="$PWD"
+            if [[ "$setting" == before ]]; then path="$RUNNER_TEMP/reference"; fi
+            LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a /tmp/godot --path "$path" --audio-driver Dummy --script res://tests/profile.gd --quit-after 600 -- "$setting" 2>&1 | tee /tmp/test.log
+            grep -q '^PROFILE' /tmp/test.log
+          done
