@@ -26,7 +26,7 @@ jobs:
           for path in "$RUNNER_TEMP/reference" "$PWD"; do
             /tmp/godot --headless --path "$path" --import
           done
-          for setting in before; do
+          for setting in before 3 2 1 0; do
             path="$PWD"
             if [[ "$setting" == before ]]; then path="$RUNNER_TEMP/reference"; fi
             LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a /tmp/godot --path "$path" --audio-driver Dummy --script res://tests/profile.gd --quit-after 600 -- "$setting" 2>&1 | tee /tmp/test.log
