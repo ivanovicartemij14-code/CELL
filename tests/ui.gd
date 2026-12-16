@@ -44,7 +44,8 @@ func run():
     scene.set_physics_process(false)
     scene.volume = 0
     scene.save_path = "user://ui-test.save"
-    scene.saved = [0,0,23,1,5800,5233,0,1,1,1,0]
+    scene.world_write([1,0,23,1,5800,1,0,0,[0],[],[],[]])
+    scene.has_world = true
     scene.tick = 120
     await capture("01-Menu")
     click_at(162,171)
@@ -74,8 +75,8 @@ func run():
     assert(scene.mode=="map")
     await capture("05-Map")
     step("map")
-    scene.px = 1052
-    scene.py = 285
+    scene.px = 130
+    scene.py = 462
     scene.prev_x = scene.px
     scene.prev_y = scene.py
     scene.ground = true
@@ -106,35 +107,15 @@ func run():
     assert(scene.mode=="dead")
     await capture("09-Death")
     step("ok")
-    scene.px = 2990
-    scene.py = 285
-    scene.set_sector()
-    assert(scene.mode=="complete")
-    await capture("10-Zone")
-    step("ok")
-    assert(scene.zone==1 and scene.mode=="play")
-    scene.zone = 2
-    scene.checkpoint_id = 3
+    scene.anchor = 1
     scene.start_expedition()
-    scene.px = 3230
-    scene.py = 254
+    await capture("10-Lab")
+    scene.anchor = 6
+    scene.start_expedition()
+    scene.px = scene.wx(6)+710
     scene.prev_x = scene.px
-    scene.prev_y = scene.py
-    scene.expedition_objects()
-    scene.sector = 6
+    scene.world_tick()
     scene.duration = 0
-    scene.phase = 2
-    scene.launch_pulse()
-    for i in range(7):
-        scene.update_pulses()
-    for enemy in scene.foes:
-        if enemy.k==3:
-            enemy.x = 3380
-            enemy.y = 203
-            enemy.ox = enemy.x
-            enemy.oy = enemy.y
-            enemy.hp = 14
-            enemy.cool = 17
     await capture("11-Omega")
     scene.switch_to("win")
     await capture("12-Final")
@@ -148,12 +129,12 @@ func run():
     await RenderingServer.frame_post_draw
     var confirm = root.get_texture().get_image()
     assert(confirm.save_png("res://screenshots/13-Confirm.png")==OK)
-    scene.zone = 2
-    scene.checkpoint_id = 3
+    scene.anchor = 6
+    scene.roaming = true
     scene.start_expedition()
-    scene.px = 3050
-    scene.py = 285
-    scene.set_sector()
+    scene.px = scene.wx(6)+610
+    scene.prev_x = scene.px
+    scene.world_tick()
     step("parry")
     assert(scene.boss and scene.parry>0)
     scene.interpolate_frame(1.0)
@@ -167,7 +148,7 @@ func run():
     scene.energy = 100
     scene.launch_pulse()
     assert(scene.pulse_shots.back()[4]<0)
-    scene.dissolving = [[3175,192,1,13,35]]
+    scene.dissolving = [[scene.px+110,scene.py-65,1,13,35]]
     scene.queue_redraw()
     await RenderingServer.frame_post_draw
     assert(root.get_texture().get_image().save_png("res://screenshots/15-Aim.png")==OK)

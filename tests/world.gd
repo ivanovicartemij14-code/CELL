@@ -89,7 +89,7 @@ func replay(s):
     s.switch_to("menu")
     s.world_write([])
     s.held.clear()
-    s.choice = s.options().find("Открытый мир")
+    s.choice = 0
     s.pressed = {"ok":true}
     s.motion_step()
     var i = 0

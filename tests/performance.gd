@@ -10,7 +10,7 @@ func run():
     scene.set_physics_process(false)
     scene.save_path = "user://perf-tests.save"
     scene.saved = [1,0,20,0,0,5233,0,1,1,1,0]
-    scene.resume_run()
+    scene.enter_world()
     scene.switch_to("graphics")
     for limit in [30,60,120,0]:
         scene.frame_limit = limit
@@ -47,7 +47,7 @@ func run():
     scene.volume = 1
     for j in range(3):
         for i in range(100):
-            scene.resume_run()
+            scene.enter_world()
             scene.tone(332,0.08)
             scene.held = {"right":true,"hit":true,"shoot":true}
             for frame in range(60):

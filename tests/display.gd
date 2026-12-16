@@ -18,7 +18,8 @@ func run():
     var scene = load("res://main.tscn").instantiate()
     root.add_child(scene)
     scene.save_path = "user://display-test.save"
-    scene.saved = []
+    scene.world_write([])
+    scene.has_world = false
     var menu_hash = await check_frame()
     var click = InputEventMouseButton.new()
     click.button_index = MOUSE_BUTTON_LEFT
@@ -48,17 +49,16 @@ func run():
     scene.set_physics_process(true)
     scene.set_process(true)
     scene.px = 1602.0
-    scene.py = 285.0
+    scene.py = 462.0
     scene.motion_step()
     scene.interpolate_frame(0.5)
     assert(scene.camera_x > 1000)
     var scrolling_hash = await check_frame()
     assert(scrolling_hash!=world_hash)
-    scene.zone = 2
-    scene.checkpoint_id = 3
+    scene.anchor = 6
     scene.start_expedition()
-    scene.px = 3028.0
-    scene.expedition_objects()
+    scene.px = scene.wx(6)+600
+    scene.world_tick()
     assert(scene.boss)
     await create_timer(0.2).timeout
     var boss_hash = await check_frame()

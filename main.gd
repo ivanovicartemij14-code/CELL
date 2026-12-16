@@ -186,18 +186,13 @@ func cached_tissue(t):
             ribbon([point(x+i-draw_offset,y+13),point(end_x-draw_offset,y+26)],2,shade)
             disc(end_x,y+26,2,shade)
 
-
 func _ready():
     prepare_circle()
     testing = "--verify" in OS.get_cmdline_user_args()
     if testing:
         save_path = "user://verify.save"
-    elif FileAccess.file_exists(save_path):
-        var f = FileAccess.open(save_path,FileAccess.READ)
-        if f:
-            var a = f.get_var()
-            if a is Array and (a.size()==5 or (a.size()==11 and a[7]==1 and a[5] is int and a[5]>=1 and a[5]<=65520 and a[8] is int and a[8]>=0 and a[8]<3+int(a[0]==2) and a[9] in [0,1,2] and a[10] in [0,1,2]) or (a.size()==7 and a[5] is int and a[5]>=0 and a[5]<=65520 and a[6] in [0,1])) and a[0] is int and a[0]>=0 and a[0]<3 and a[1] is int and a[1]>=0 and a[1]<routes[a[0]].size() and a[2] is int and a[3] is int and a[4] is int:
-                saved = a
+    has_world = world_read().size()==12
+
     if testing:
         check_run()
     else:
@@ -447,220 +442,19 @@ func _draw():
         label_at(57,351,("Тест " if auto_quality else "")+str(fps_value)+" FPS",aqua,11)
 
 func check_run():
-    pressed = {"ok":true}
-    update_game()
-    pressed.clear()
-    assert(mode=="play")
-    held = {"jump":true}
-    pressed = {"jump":true}
-    update_game()
-    pressed.clear()
-    assert(vy<0)
-    held.clear()
-    for z in range(3):
-        for r in range(routes[z].size()):
-            zone = z
-            room = r
-            enter_room()
-            for i in range(120):
-                update_game()
-            assert(mode=="play")
-    assert(boss)
-    var f = FileAccess.open(save_path,FileAccess.READ)
-    assert(f.get_var()==saved)
-    f.close()
-    hp = 1
-    damage(true)
-    assert(mode=="dead")
-    resume_run()
-    assert(hp==7)
-    foes[0].hp = 1
-    age = 0
-    px = 475
-    py = 267
-    held = {"hit":true}
-    update_game()
-    assert(mode=="win")
-    check_generated()
-    if not replay():
-        get_tree().quit(1)
-        return
-    check_expedition()
+    world_write([])
+    enter_world()
+    assert(roaming and region==0 and near_node())
+    assert(world_read().size()==12)
+    assert(not can_dash())
+    evolve(1)
+    enter_world()
+    assert(can_dash())
     print("CELL_TEST_OK")
     get_tree().quit()
 
-func replay():
-    saved = []
-    switch_to("menu")
-    held = {}
-    pressed = {"ok":true}
-    update_game()
-    var seen = {}
-    for step in range(65000):
-        if mode=="win":
-            print("CELL_ROUTE ",seen.size()," rooms, ",step," ticks, ",lost," losses")
-            return seen.size()==30
-        if mode=="dead":
-            pressed = {"ok":true}
-            update_game()
-            continue
-        seen[zone*100+room] = true
-        var x = 613.0
-        var y = 285.0
-        if foes.size()>0:
-            x = foes[0].x
-            y = foes[0].y+12
-        if zone==0 and room<5 and ground:
-            for i in range(2,tiles.size()):
-                var t = tiles[i]
-                if t[0]>px+10 and t[0]<x-35:
-                    x = t[0]+t[2]*0.5
-                    y = t[1]
-                    break
-        if ground and x-px>95:
-            for t in tiles:
-                if t[1]==py and t[0]+t[2]-px>5 and t[0]<px:
-                    y = 999
-        var dx = x-px
-        var dy = py-y
-        var jump = ground and y!=999 and (dy>24 or abs(dx)>60)
-        if (zone>0 or room>=5) and not ground and jumps<2 and vy>=-0.8 and (dy>13 or abs(dx)>59):
-            jump = true
-        if boss:
-            jump = ground and dy>44
-        held = {"jump":not boss or jump,"hit":true,"left":dx< -8 or (face==1 and dx< -2),"right":dx>8 or (face==-1 and dx>2)}
-        pressed = {"jump":jump,"eat":true,"dash":not ground and jumps==2 and vy>=-1 and abs(dx)>93 and not boss}
-        motion_step()
-    print("CELL_ROUTE_FAILED ",zone," ",room)
-    return false
-
-func check_generated():
-    run_seed = 47211
-    for route in range(2):
-        branch = route
-        var widths = []
-        for z in range(3):
-            zone = z
-            for r in range(routes[z].size()):
-                room = r
-                if z==2 and r==9:
-                    continue
-                var layout = generated_room()
-                assert(not (layout[0][2] in widths))
-                widths.append(layout[0][2])
-                var previous = [0,285,143]
-                for i in range(3):
-                    var platform = layout[i]
-                    assert(platform[0]-previous[0]-previous[2]<55)
-                    assert(previous[1]-platform[1]<=82)
-                    previous = platform
-    zone = 1
-    room = 3
-    branch = 0
-    enter_room()
-    foes.clear()
-    px = 605
-    py = 217
-    play()
-    assert(room==4 and branch==1 and wave_pending)
-    var layout_before = str(tiles)
-    resume_run()
-    assert(str(tiles)==layout_before and branch==1 and run_seed==47211)
-    foes = []
-    spawn(0,tiles[2])
-    foes[0].hp = 1
-    pressed = {}
-    px = foes[0].x
-    py = foes[0].y+10
-    assert(pointer_click(2,px,py)=="eat")
-    pressed["eat"] = true
-    combat()
-    assert(foes.size()==2 and not wave_pending)
-    switch_to("menu")
-    pressed.clear()
-    assert(pointer_click(1,192,171)=="")
-    assert(tap("ok") and choice==0)
-    print("CELL_GENERATION_OK")
-
-func check_expedition():
-    saved = [0,0,20,0,0,5233,0,1,0,0,0]
-    resume_run()
-    assert(expedition and zone_length==3000 and tiles.size()==36)
-    assert(station_near())
-    open_shop()
-    assert(mode=="shop")
-    buy_upgrade()
-    assert(pulse_rank==1 and cells==12)
-    var save_file = FileAccess.open(save_path,FileAccess.READ)
-    assert(save_file.get_var()==saved)
-    save_file.close()
-    resume_run()
-    assert(pulse_rank==1 and cells==12)
-    assert(pointer_click(2,200,200)=="shoot")
-    launch_pulse()
-    assert(energy==89.0 and pulse_shots.size()==1)
-    var stock = [0,0,0,0,0,5233,0,1,0,0,0]
-    saved = stock
-    resume_run()
-    var visited = []
-    for step in range(15000):
-        if mode=="complete":
-            pressed = {"ok":true}
-            motion_step()
-            continue
-        if mode=="win":
-            assert(visited.size()==19)
-            print("CELL_EXPEDITION_OK ",visited.size()," sectors, ",step," ticks, ",lost," losses")
-            return
-        if mode=="dead":
-            pressed = {"ok":true}
-            update_game()
-            continue
-        var position_id = zone*10+sector
-        if not (position_id in visited):
-            visited.append(position_id)
-        var target = {}
-        var guard_wall = 0
-        for barrier in locks:
-            if barrier[3]==1 and barrier[0]>=px and barrier[0]-px<145:
-                guard_wall = barrier[0]
-        for enemy in foes:
-            if (boss and enemy.k==3) or (guard_wall>0 and enemy.guard==guard_wall and enemy.hp>0):
-                target = enemy
-                break
-        var axis = 1
-        var jump_now = false
-        var heal = false
-        if not target.is_empty():
-            var dx = target.x-px
-            var dy = py-12-target.y
-            axis = int(sign(dx))
-            if abs(dx)<13:
-                axis = 0
-                if dx!=0:
-                    face = int(sign(dx))
-            jump_now = (ground and dy>27) or (not ground and jumps<2 and vy>=-1 and dy>40)
-            heal = target.hp==1 and abs(dx)<47 and abs(dy)<42
-        else:
-            if ground:
-                for t in tiles:
-                    if t[1]==py and px>=t[0]-5 and px<=t[0]+t[2]+5:
-                        jump_now = t[0]+t[2]-px<22
-                        break
-                for v in vents:
-                    if v[0]-px>=8 and v[0]-px<40:
-                        jump_now = true
-            for e in foes:
-                if e.hp==1 and abs(e.x-px)<48 and abs(e.y-py+12)<42:
-                    heal = true
-                    break
-        held = {"right":axis>0,"left":axis<0,"hit":true,"jump":target.is_empty() or jump_now,"shoot":not target.is_empty()}
-        pressed = {"jump":jump_now,"eat":heal}
-        motion_step()
-        interpolate_frame(0.5)
-    assert(false,"Expedition replay failed")
-
 var zone = 0
+var has_world = false
 var room = 0
 var tick = 0
 var age = 0
@@ -707,7 +501,7 @@ var boss = false
 var phase = 0
 var code = 0
 var level_names = ["Пробуждение","Заражение","Первый очаг"]
-var routes = [[0,1,2,3,4,5,6,7,8],[3,9,10,6,11,12,13,7,14,15,16],[11,14,17,13,18,16,19,20,21,22]]
+
 var layouts = [[[175,248,112],[343,218,100]],[[166,230,92],[305,173,88],[443,225,75]],[[172,267,130],[361,254,123]],[[171,225,84],[279,166,96],[424,224,70]],[[154,252,95],[264,193,85],[378,140,96],[447,244,56]],[[187,189,90],[342,126,97],[430,228,70]],[[194,262,93],[320,155,102],[458,229,64]],[[171,182,89],[300,247,94],[404,138,88]],[[158,238,335],[269,130,94]],[[201,171,89],[373,174,90]],[[158,261,88],[287,142,91],[438,248,65]],[[179,211,79],[304,110,84],[433,216,72]],[[192,176,77],[380,244,80],[429,124,80]],[[170,258,65],[319,143,84],[442,203,62]],[[193,159,84],[382,166,92],[283,254,72]],[[178,251,90],[407,245,80],[318,120,68]],[[187,181,70],[400,144,74],[289,249,84]],[[182,246,66],[333,128,62],[455,240,54]],[[169,165,65],[375,243,68],[441,133,67]],[[167,245,80],[325,142,73],[463,228,56]],[[200,164,70],[415,166,64],[285,253,75]],[[174,248,81],[308,116,79],[445,241,65]],[[140,285,360],[155,193,94],[392,193,94]]]
 var hints = ["CELL-01, очнись. Иди вправо [D] и прыгай [Пробел].","Удерживай прыжок дольше, чтобы подняться выше.","Удар [ЛКМ / J] отбивает споры. Очисти комнату.","Золотая цель ослабла. [ПКМ / K] Поглотить и вернуть HP.","Собери молекулы. Каждые 8 дают единицу здоровья.","Открыт второй прыжок. Нажми пробел ещё раз в воздухе.","Синие споры летят по прямой. Перепрыгни их.","[Tab] Атлас клетки. Возвращайся той же клавишей.","Сигнал OMEGA пробился в ткани. Очисти переход."]
 var atlas = ["Костный мозг образует клетки крови из стволовых клеток.","Лейкоциты участвуют в защите организма от инфекций.","Фагоцитоз — захват и переваривание частиц клеткой.","АТФ переносит энергию для клеточных процессов.","Антиген — структура, которую распознаёт иммунная система.","Клетки памяти ускоряют повторный иммунный ответ.","CELL-01 и инфекция OMEGA вымышлены."]
@@ -743,46 +537,13 @@ var sector = 0
 var spring_lift = 0
 var furthest_x = 0.0
 var arena_x = 3000
-var sector_names = [["Капсула","Ниши костного мозга","Мембранная шахта","Камера созревания","Лестница капилляров","Выход в ткани"],["Окраина отёка","Сеть капилляров","Кислотный тоннель","Споровой карман","Клапанная галерея","Разрыв оболочки"],["Наружный барьер","Узлы некроза","Камера давления","Перешеек","Защитная оболочка","Подход к ядру","Ядро OMEGA"]]
-var shelf_profiles = [[[246,199,154,223,248],[240,185,126,180,238],[251,203,156,111,225],[220,161,205,149,232],[249,193,148,185,248],[230,179,128,171,226]],[[241,188,140,196,243],[217,167,123,185,238],[254,206,156,108,224],[227,181,137,116,249],[234,180,130,182,237],[250,200,149,99,235]],[[230,181,132,180,216],[244,192,144,105,227],[217,169,123,175,229],[247,196,147,193,244],[226,177,128,173,218],[246,197,148,103,236]]]
+
+
 
 func station_near():
     if roaming:
         return not vault and near_node() and not boss
     return expedition and checkpoint_id<stations.size() and abs(px-stations[checkpoint_id])<75 and py>=249 and not boss
-
-func set_sector():
-    if mode!="play":
-        return
-    if zone==0 and furthest_x<500 and px>=500:
-        tell("Второй прыжок открыт • Нажми пробел в воздухе")
-    if zone==0 and furthest_x<1500 and px>=1500:
-        tell("Рывок открыт • Shift или колёсико")
-    furthest_x = max(px,furthest_x)
-    var next_sector = min(sector_names[zone].size()-1,int(px/500))
-    if sector!=next_sector:
-        sector = next_sector
-        if duration<160:
-            tell(sector_names[zone][sector])
-    for i in range(checkpoint_id+1,stations.size()):
-        if px>=stations[i]-12 and py>=250:
-            checkpoint_id = i
-            hp = 7
-            energy = 100.0
-            checkpoint()
-            tell("Контрольная точка • [B] Улучшения")
-            cloud(stations[i],264,aqua,28)
-            tone(780,0.22)
-    if zone==2 and px>=arena_x+16 and not boss:
-        boss = true
-        lastx = arena_x+24
-        lasty = 285
-        age = 0
-        shots = []
-        spawn(3,[arena_x+230,285,240])
-        tell("Ядро OMEGA • Рывок, выстрел и ближний бой")
-    if zone<2 and px>=zone_length-32 and py>=230:
-        switch_to("complete")
 
 func start_expedition():
     mode = "play"
@@ -790,14 +551,8 @@ func start_expedition():
     age = 0
     boss = false
     phase = 1
-    zone_length = 3000
-    if zone==2:
-        zone_length = 3500
-    stations = [52,1052,2052]
-    if zone==2:
-        stations.append(2952)
-    px = stations[checkpoint_id]*1.0
-    py = 285.0
+    stations = []
+
     furthest_x = px
     spring_lift = 0
     prev_x = px
@@ -837,83 +592,7 @@ func start_expedition():
     vents = []
     caches = []
     locks = []
-    if roaming:
-        land_world()
-        return
-    build_expedition()
-    if zone==0 and checkpoint_id==0:
-        tell("A / D + пробел   •   ЛКМ / J удар   •   Q выстрел   •   B улучшения")
-    elif zone==1 and checkpoint_id==0:
-        tell("Сеть капилляров • Гейзеры предупреждают свечением")
-    elif zone==2 and checkpoint_id==0:
-        tell("Найди ядро. Верхний маршрут ведёт к тайникам.")
-    else:
-        tell("Мембрана восстановлена • B улучшения")
-    checkpoint()
-
-func build_expedition():
-    for part in range(6):
-        var start = part*500
-        var floor_width = 423+(zone*7+part*11)%34
-        if part==5:
-            floor_width = 500
-        tiles.append([start,285,floor_width])
-        var profile = shelf_profiles[zone][part]
-        var layout = (part+zone*2+run_seed%5)%5
-        var x_positions = [[84,164,246,326,422],[27,117,246,353,414],[108,183,246,321,403],[43,157,246,340,425],[70,147,246,311,392]][layout]
-        for j in range(5):
-            var x = start+x_positions[j]+((run_seed+part*11+j*7)%13)-6
-            var y = profile[j]
-            if j==1 and layout==1:
-                y = 116
-            if j==3 and layout==3:
-                y = 238
-            if j==4 and layout==4:
-                y = 144
-            var platform = [x,y,72+(part*17+j*9+zone*7)%26]
-            tiles.append(platform)
-            if j%2==0:
-                gems.append([x+platform[2]*0.5,y-25])
-            if (part>0 or zone>0) and (j==0 or j==3):
-                spawn((zone+part+j+run_seed%3)%3,platform)
-        if zone>0 and part%2==1:
-            var ridge = start+36
-            if zone==2:
-                ridge = start+342
-            tiles.append([ridge,90,90])
-            tiles.append([ridge+55,154,58])
-            gems.append([ridge+42,68])
-            caches.append([ridge+68,74,1])
-        if part%2==0 or zone>0:
-            springs.append([start+156+part*10,285])
-        if zone>0 and part%2==0:
-            vents.append([start+276,285,part*41+zone*21])
-        var cache_x = start+284
-        if part%2==1:
-            caches.append([cache_x,profile[2]-16,1])
-        if part>0:
-            spawn(0,[start+329,285,87])
-        if zone>0 and part%2==1:
-            var low = [start+125,285,90]
-            spawn(2,low)
-    for part in [2,4]:
-        var wall = part*500+395
-        var relay_x = part*500+277
-        var relay_y = shelf_profiles[zone][part][2]-17
-        var sealed = 1
-        if wall<px:
-            sealed = 0
-        locks.append([wall,relay_x,relay_y,sealed])
-        if sealed==1:
-            spawn(0,[wall-76,285,70])
-            foes[foes.size()-1].guard = wall
-            spawn(1,[wall-153,241,86])
-            foes[foes.size()-1].guard = wall
-    if zone==2:
-        tiles.append([arena_x,285,500])
-        tiles.append([arena_x+55,218,101])
-        tiles.append([arena_x+196,176,112])
-        tiles.append([arena_x+344,221,111])
+    land_world()
 
 func open_shop():
     if station_near():
@@ -1048,44 +727,11 @@ func expedition_objects():
             tone(975,0.17)
         elif duration<=0 and abs(px-lock[0])<35:
             tell("Убери двух стражей или разбей верхнее реле")
-    if roaming:
-        world_tick()
-    else:
-        set_sector()
+    world_tick()
 
 func room_roll(slot, limit):
     var n = (run_seed+9733*(zone*11+room+1)+6197*(branch+1)+1499*slot)%65521
     return ((n*n+1013*slot+127)%65521)%limit
-
-func generated_room():
-    var width = 72+((zone*11+room)*11+run_seed%37)%37
-    var style = (room_roll(1,3)+branch)%3
-    var rise = [[56,101,62],[31,74,114],[67,61,97]][style]
-    var platforms = []
-    for i in range(3):
-        var x = 151+i*113+room_roll(2+i,11)
-        var y = 285-rise[i]-room_roll(5+i,15)
-        var w = 79+room_roll(9+i,24)
-        if i==0:
-            w = width
-        platforms.append([x,y,w])
-    if room_roll(8,3)==0 or branch==1:
-        platforms.append([295+room_roll(12,28),111-room_roll(13,20),63+room_roll(14,32)])
-    return platforms
-
-func has_fork():
-    return run_seed>0 and (room==3 or room==6)
-
-func exit_room(next_branch):
-    if has_fork():
-        branch = next_branch
-    room += 1
-    if room >= routes[zone].size():
-        zone += 1
-        room = 0
-        branch = 0
-    enter_room()
-    tone(740,0.34)
 
 var ui_mode = ""
 var ui_age = 0.0
@@ -1184,9 +830,10 @@ func ui_tick(dt):
 
 func options():
     if mode=="menu":
-        if saved.size()>0:
-            return ["Продолжить","Новая игра","Настройки","Атлас","Открытый мир"]
-        return ["Новая игра","Настройки","Атлас","Открытый мир"]
+        if has_world:
+            return ["Продолжить","Новая игра","Настройки","Атлас"]
+        return ["Новая игра","Настройки","Атлас"]
+
     if mode=="pause":
         return ["Вернуться","Инвентарь","Карта","Настройки","Атлас","В главное меню"]
     if mode=="settings":
@@ -1201,8 +848,6 @@ func options():
         return ["Возродиться"]
     if mode=="win":
         return ["В главное меню"]
-    if mode=="complete":
-        return ["Продолжить"]
     if mode=="atlas" or mode=="map" or mode=="inventory":
         return ["Назад"]
     return []
@@ -1222,7 +867,7 @@ func ui_rect(i):
         return [91+233*i,111,225,129]
     if mode=="shop":
         return [216,277,208,30]
-    if mode=="win" or mode=="complete" or mode=="dead":
+    if mode=="win" or mode=="dead":
         return [208,238,224,32]
     return [216,280,208,30]
 
@@ -1332,16 +977,7 @@ func panel_input():
     if mode=="dead":
         death += 1
         if death>28 and tap("ok"):
-            if roaming:
-                enter_world()
-            else:
-                resume_run()
-        return
-    if mode=="complete":
-        if tap("ok"):
-            zone += 1
-            checkpoint_id = 0
-            start_expedition()
+            enter_world()
         return
     if mode=="win":
         if tap("ok"):
@@ -1411,19 +1047,13 @@ func panel_input():
         else:
             switch_to(prior)
         save_preferences()
-    elif item=="Открытый мир":
-        enter_world()
-    elif item=="Новая игра" and saved.size()>0:
+    elif item=="Новая игра" and has_world:
         switch_to("confirm")
     elif item=="Новая игра" or item=="Начать заново":
-        var seed = new_seed()
-        if seed==0:
-            saved = [0,0,0,0,0,0,0]
-        else:
-            saved = [0,0,0,0,0,seed,0,1,0,0,0]
-        resume_run()
+        world_write([])
+        enter_world()
     elif item=="Продолжить":
-        resume_run()
+        enter_world()
     elif item=="Вернуться":
         switch_to("play")
     elif item=="Атлас":
@@ -1461,109 +1091,7 @@ func spawn(k,t):
     foes.append({"k":k,"x":x,"y":y,"ox":x,"oy":y,"home":x,"base":y,"guard":0,"span":t[2]*0.5-11,"hp":life,"cool":75+room_roll(int(x)%13,31)*int(run_seed>0),"flash":0,"dir":1})
 
 func checkpoint():
-    if roaming:
-        save_world()
-        return
-    saved = [zone,room,cells,lost,stamp,run_seed,branch]
-    if expedition:
-        saved = [zone,0,cells,lost,stamp,run_seed,0,1,checkpoint_id,pulse_rank,sprint_rank]
-    if not persist(saved):
-        if duration<=0:
-            tell("Сохранение доступно только до закрытия игры.")
-
-func enter_room():
-    mode = "play"
-    age = 0
-    px = 52.0
-    py = 285.0
-    lastx = px
-    lasty = py
-    vx = 0.0
-    vy = 0.0
-    face = 1
-    ground = true
-    grace = 6
-    buffer = 0
-    jumps = 0
-    burst = 0
-    delay = 0
-    parry = 0
-    recovery = 0
-    swing = 0
-    hurt = 0
-    tiles = [[0,285,143],[500,285,140]]
-    foes = []
-    shots = []
-    sparks = []
-    dissolving = []
-    cursor_aim = false
-    gems = []
-    code = routes[zone][room]
-    boss = code == 22
-    phase = 1
-    wave_pending = run_seed>0 and branch==1 and not boss and (room==4 or room==7)
-    chain = 0
-    combo_time = 0
-    var room_layout = layouts[code]
-    if run_seed>0 and not boss:
-        room_layout = generated_room()
-    for t in room_layout:
-        tiles.append(t)
-        if not boss:
-            gems.append([t[0]+t[2]*0.5,t[1]-38])
-    if has_fork():
-        tiles.append([544,217,96])
-    duration = 0
-    if wave_pending:
-        tell("Инфицированный ход • Приготовься к подкреплению")
-    elif zone == 0:
-        tell(hints[room])
-    elif room == 0:
-        tell(["","Ткани повреждены. Найди источник спор.","Сердечный ритм падает. Отыщи ядро OMEGA."][zone])
-    elif zone == 1 and room == 5:
-        tell("Открыт рывок [Shift]. Расход 25 ATP. Проходи сквозь споры.")
-    elif boss:
-        tell("OMEGA • Уклоняйся от импульсов. Бей ядро между залпами.")
-    elif room % 3 == 0:
-        tell("Контрольная точка • Мембрана восстановлена")
-    if boss:
-        spawn(3,tiles[2])
-    elif zone > 0 or room >= 2:
-        var k = 0
-        if zone > 0 or room >= 6:
-            k = (room+zone+1)%3
-        spawn(k,tiles[2])
-        if zone > 0 or room >= 7:
-            spawn((k+1)%3,tiles[3])
-        if zone == 2 or (zone == 1 and room >= 6):
-            spawn((k+2)%3,tiles[4])
-    if room%3 == 0 or boss or (room == 5 and zone < 2) or (run_seed>0 and (room==4 or room==7)):
-        hp = 7
-        energy = 100.0
-        checkpoint()
-
-func resume_run():
-    roaming = false
-    camera_y = 0.0
-    zone = saved[0]
-    room = saved[1]
-    cells = saved[2]
-    lost = saved[3]
-    stamp = saved[4]
-    run_seed = 0
-    branch = 0
-    expedition = saved.size()==11
-    if expedition:
-        run_seed = saved[5]
-        checkpoint_id = saved[8]
-        pulse_rank = saved[9]
-        sprint_rank = saved[10]
-        start_expedition()
-        return
-    if saved.size()==7:
-        run_seed = saved[5]
-        branch = saved[6]
-    enter_room()
+    save_world()
 
 func damage(fall):
     if hurt <= 0 or fall:
@@ -1787,22 +1315,7 @@ func combat():
                         return
                 mode = "win"
                 tone(1245,0.7)
-                return
-            if not expedition and foes.size() == 0:
-                if wave_pending:
-                    wave_pending = false
-                    spawn((room+zone)%3,tiles[3])
-                    spawn((room+zone+1)%3,tiles[4])
-                    tell("ПОДКРЕПЛЕНИЕ • Вторая волна")
-                    tone(95,0.32)
-                elif has_fork():
-                    tell("Справа: верхний ход с боем и наградой • Нижний ход безопаснее")
-                elif branch==1 and (room==4 or room==7):
-                    cells += 5
-                    hp = min(7,hp+2)
-                    tell("Ход очищен • +5 молекул и +2 HP")
-                else:
-                    tell("Мембрана открыта • Иди к свету справа")
+
         elif (e.k!=0 or run_seed==0 or age>28) and abs(dx)<17+extra and abs(dy)<19+extra and burst <= 0 and e.flash <= 0:
             damage(false)
     for i in range(shots.size()-1,-1,-1):
@@ -1944,12 +1457,6 @@ func play():
     if expedition:
         if mode=="play":
             expedition_objects()
-        return
-    if mode=="play" and foes.size()==0 and px>=597:
-        if has_fork() and ground and abs(py-217)<2:
-            exit_room(1)
-        elif py>=237:
-            exit_room(0)
 
 func switch_to(s):
     if s=="menu" and roaming:
@@ -2533,27 +2040,8 @@ func world():
     for t in tiles:
         if t[1]>camera_y-60 and t[1]<camera_y+380 and visible_x(t[0]+t[2]*0.5,t[2]*0.5+16):
             cached_tissue(t)
-    if expedition:
-        draw_expedition_objects()
-    else:
-        var gate = red
-        if foes.size()==0:
-            gate = aqua
-        halo(607,258,41,gate)
-        for i in range(34):
-            var a = i*0.1848+clock_fx*0.025
-            disc(607+cos(a)*15,257+sin(a)*25,2+sin(a*3+clock_fx*0.09),gate)
-        label_at(607,262,">",gate,15)
-        if has_fork():
-            var upper = red
-            if foes.size()==0:
-                upper = gold
-            halo(608,196,29,upper)
-            for i in range(20):
-                var a = i*0.314+clock_fx*0.033
-                disc(608+cos(a)*13,196+sin(a)*20,2,upper)
-            label_at(565,190,"ОЧАГ",upper,10)
-            label_at(568,253,"ОБХОД",gate,10)
+    draw_expedition_objects()
+
     for g in gems:
         if not visible_x(g[0],23):
             continue
@@ -2691,7 +2179,7 @@ func button(i,title):
     var edge = "243f50"
     var fill = "102436"
     var c = "b9d1da"
-    if mode=="menu" and title=="Открытый мир":
+    if mode=="menu" and i==0:
         c = gold
         edge = gold
         fill = "332633"
@@ -2707,7 +2195,7 @@ func button(i,title):
     if choice==i:
         box(x+3,y+5,2,h-10,ui_tint)
         glyph("arrow",x+17,y+h*0.5,ui_tint)
-    if mode=="menu" and title=="Открытый мир":
+    if mode=="menu" and i==0:
         fleck(x+w-16,y+14,4,gold)
     if mode=="settings" and i==4:
         label_at(x+91,y+20,title,c,14)
@@ -2774,50 +2262,12 @@ func title_scene():
     label_at(456,309,"C E L L   /   0 1",ui_tint,11)
     label_at(168,345,"↑  ↓    Выбор     •     Enter    Принять",ui_muted,10)
 
-func map_drawing(x,y,w,h,compact):
-    var extent = 640.0
-    if expedition:
-        extent = zone_length*1.0
-    var sx = w/extent
-    var sy = h/255.0
-    for t in tiles:
-        var c = "577487"
-        if t[0]<px:
-            c = "75cdc7"
-        box(x+t[0]*sx,y+(t[1]-65)*sy,max(2,t[2]*sx),2,c)
-    if expedition:
-        for i in range(stations.size()):
-            var c = "517287"
-            if i<=checkpoint_id:
-                c = ui_tint
-            var sx_pos = x+stations[i]*sx
-            box(sx_pos,y+202*sy,2,18*sy,c)
-            if not compact:
-                glyph("plus",sx_pos,y+198*sy,c)
-        for barrier in locks:
-            if barrier[3]==1:
-                box(x+barrier[0]*sx,y+7,2,h*0.82,red)
-                if not compact:
-                    mark(x+barrier[1]*sx,y+(barrier[2]-65)*sy,4,gold)
-        if not compact:
-            for cache in caches:
-                if cache[2]>0:
-                    mark(x+cache[0]*sx,y+(cache[1]-65)*sy,4,gold)
-    var mx = x+px*sx
-    var my = y+clamp((py-78)*sy,0,h)
-    if not compact:
-        halo(mx,my,17,ui_tint)
-        mark(mx,my,6,ui_tint)
-    disc(mx,my,3,ui_light)
-
 func location_text():
     if roaming and vault:
         return relics[region]
     if roaming:
         return region_names[region]
-    if expedition:
-        return sector_names[zone][sector]
-    return level_names[zone]+"   "+str(room+1)+" / "+str(routes[zone].size())
+    return "CELL"
 
 func hud():
     plate(7,6,159,47,"081925","254553")
@@ -2865,7 +2315,7 @@ func hud():
             box(198+coords[i][0]*37,27+coords[i][1]*7,33,5,tint)
         box(198+coords[region][0]*37+int((px-wx(region))*30/chunk_w),26+coords[region][1]*7,2,7,milk)
     else:
-        map_drawing(185,23,170,18,true)
+        pass
     plate(375,6,80,31,"081925","254553")
     glyph("coin",392,21,gold)
     label_at(424,26,str(int(ui_cash+0.5)),gold,14+int(ui_cash_flash*3*detail))
@@ -2950,26 +2400,7 @@ func shop_screen():
     button(2,"Вернуться")
 
 func map_screen():
-    if roaming:
-        network_map()
-        return
-    stage_frame(42,34,556,296,"Карта зоны","map")
-    label_at(320,101,level_names[zone]+"   /   "+location_text(),ui_light,13)
-    plate(63,112,514,123,"061420","214457")
-    for j in range(1,10):
-        box(70+j*50,115,1,115,"102535")
-    for j in range(1,5):
-        box(65,114+j*23,508,1,"102535")
-    map_drawing(74,120,490,104,false)
-    mark(105,254,4,milk)
-    label_at(134,258,"Вы",milk,11)
-    glyph("plus",199,254,ui_tint)
-    label_at(235,258,"Узел",ui_muted,11)
-    mark(303,254,4,gold)
-    label_at(365,258,"Тайник / реле",ui_muted,11)
-    box(472,248,3,12,red)
-    label_at(510,258,"Барьер",ui_muted,11)
-    button(0,"Назад")
+    network_map()
 
 func inventory_screen():
     stage_frame(69,35,502,293,"Инвентарь","bag")
@@ -2994,7 +2425,7 @@ func inventory_screen():
     button(0,"Назад")
 
 func summary_screen():
-    var title = "Зона пройдена"
+    var title = "CELL"
     var line = level_names[zone]
     var accent = ui_tint
     if mode=="dead":
@@ -3004,8 +2435,6 @@ func summary_screen():
     elif mode=="win":
         title = "Очаг подавлен"
         line = "Сердечный ритм стабилен. CELL-01 уходит в дозор."
-    elif zone<2:
-        line = level_names[zone]+"   →   "+level_names[zone+1]
     plate(94,59,452,242,"091925","34505e")
     box(126,59,388,2,accent)
     halo(320,94,30,accent)
@@ -3023,7 +2452,7 @@ func summary_screen():
 func render_game():
     draw_offset = 0.0
     backdrop()
-    if mode=="play" or mode=="pause" or mode=="dead" or mode=="win" or mode=="complete" or mode=="shop" or mode=="map" or mode=="inventory":
+    if mode=="play" or mode=="pause" or mode=="dead" or mode=="win" or mode=="shop" or mode=="map" or mode=="inventory":
         world()
         if mode=="play":
             hud()
@@ -3085,27 +2514,29 @@ var region_names = ["Заброшенная поверхность","Иссле�
 var coords = [[0,0],[1,0],[2,0],[0,1],[1,1],[2,1],[3,1]]
 var chunk_w = 1280
 var chunk_h = 540
+var parcels = [[0,0,1280,540],[1280,0,1280,540],[2560,0,1280,540],[0,540,1280,540],[1280,540,1280,540],[2560,540,1280,540],[3840,540,1280,540]]
 
 func wx(i):
-    return coords[i][0]*chunk_w
+    return parcels[i][0]
 
 func wy(i):
-    return coords[i][1]*chunk_h
+    return parcels[i][1]
 
 func region_at(x,y):
     for i in range(coords.size()):
-        if x>=wx(i) and x<wx(i)+chunk_w and y>=wy(i) and y<wy(i)+chunk_h:
+        if x>=wx(i) and x<wx(i)+parcels[i][2] and y>=wy(i) and y<wy(i)+parcels[i][3]:
             return i
     return -1
 
 func nearby_chunks(x,y):
     var ids = []
     for i in range(coords.size()):
-        if abs(wx(i)+chunk_w*0.5-x)<chunk_w*0.5+560 and abs(wy(i)+chunk_h*0.5-y)<chunk_h*0.5+310:
+        if x>wx(i)-560 and x<wx(i)+parcels[i][2]+560 and y>wy(i)-310 and y<wy(i)+parcels[i][3]+310:
             ids.append(i)
     return ids
 
 func save_world():
+    has_world = true
     if not world_write([1,anchor,cells,lost,stamp,pulse_rank,sprint_rank,region,discovered,genes,depleted,slain]):
         tell("Ошибка записи мира")
 
@@ -3152,7 +2583,7 @@ func land_world():
     active_chunks = []
     zone_length = 0
     for i in range(coords.size()):
-        zone_length = max(zone_length,wx(i)+chunk_w)
+        zone_length = max(zone_length,wx(i)+parcels[i][2])
     stream_chunks()
     interpolate_frame(1)
     tell(region_names[region]+"   •   M карта   •   B улучшения")
@@ -3184,8 +2615,8 @@ func stream_chunks():
     for i in ids:
         var x = wx(i)
         var y = wy(i)
-        for k in range(4):
-            tiles.append([x+k*320,y+462,320])
+        for k in range(0,parcels[i][2],320):
+            tiles.append([x+k,y+462,min(320,parcels[i][2]-k)])
         for j in range(ledges[i].size()):
             var p = ledges[i][j]
             var t = [x+p[0],y+p[1],p[2]]

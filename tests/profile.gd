@@ -24,7 +24,7 @@ func run():
     for i in range(420):
         if i%140==0:
             scene.saved = [1,0,20,0,0,5233,0,1,1,1,0]
-            scene.resume_run()
+            scene.enter_world()
         scene.held = {"right":true,"hit":true,"shoot":true,"jump":true}
         scene.pressed = {"jump":i%42==5,"dash":i%66==12}
         var before = Time.get_ticks_usec()
