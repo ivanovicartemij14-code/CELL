@@ -57,7 +57,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a godot --audio-driver Dummy --script res://tests/ui.gd --quit-after 600 2>&1 | tee /tmp/ui.log
           grep -q CELL_UI_OK /tmp/ui.log
           if grep -E 'SCRIPT ERROR|ERROR:' /tmp/ui.log; then exit 1; fi
-          test "$(find screenshots -name '*.png' | wc -l)" -eq 14
+          test "$(find screenshots -name '*.png' | wc -l)" -eq 15
           zip -j CELL-Screenshots.zip screenshots/*.png
       - uses: actions/upload-artifact@v4
         with:

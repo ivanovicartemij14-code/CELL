@@ -104,6 +104,8 @@ let buffer = 0;
 let jumps = 0;
 let burst = 0;
 let delay = 0;
+let parry = 0;
+let recovery = 0;
 let swing = 0;
 let hurt = 0;
 let death = 0;
@@ -186,6 +188,8 @@ tone(780,0.22);
 }
 if(zone==2 && px>=arena_x+16 && !boss){
 boss = true;
+lastx = arena_x+24;
+lasty = 285;
 age = 0;
 shots = [];
 spawn(3,[arena_x+230,285,240]);
@@ -226,6 +230,8 @@ jumps = 0;
 face = 1;
 burst = 0;
 delay = 0;
+parry = 0;
+recovery = 0;
 swing = 0;
 hurt = 0;
 chain = 0;
@@ -269,10 +275,20 @@ floor_width = 500;
 }
 tiles.push([start,285,floor_width]);
 let profile = shelf_profiles[zone][part];
-let x_positions = [84,164,246,326,422];
+let layout = (part+zone*2+run_seed%5)%5;
+let x_positions = [[84,164,246,326,422],[27,117,246,353,414],[108,183,246,321,403],[43,157,246,340,425],[70,147,246,311,392]][layout];
 for(let j of range(5)){
 let x = start+x_positions[j]+((run_seed+part*11+j*7)%13)-6;
 let y = profile[j];
+if(j==1 && layout==1){
+y = 116;
+}
+if(j==3 && layout==3){
+y = 238;
+}
+if(j==4 && layout==4){
+y = 144;
+}
 let platform = [x,y,72+(part*17+j*9+zone*7)%26];
 tiles.push(platform);
 if(j%2==0){
@@ -281,6 +297,16 @@ gems.push([x+platform[2]*0.5,y-25]);
 if((part>0 || zone>0) && (j==0 || j==3)){
 spawn((zone+part+j+run_seed%3)%3,platform);
 }
+}
+if(zone>0 && part%2==1){
+let ridge = start+36;
+if(zone==2){
+ridge = start+342;
+}
+tiles.push([ridge,90,90]);
+tiles.push([ridge+55,154,58]);
+gems.push([ridge+42,68]);
+caches.push([ridge+68,74,1]);
 }
 if(part%2==0 || zone>0){
 springs.push([start+156+part*10,285]);
@@ -725,6 +751,9 @@ return "eat";
 if(button==3 || button==4){
 return "dash";
 }
+if(button==6 && expedition){
+return "parry";
+}
 if(button==5){
 return "jump";
 }
@@ -936,6 +965,8 @@ buffer = 0;
 jumps = 0;
 burst = 0;
 delay = 0;
+parry = 0;
+recovery = 0;
 swing = 0;
 hurt = 0;
 tiles = [[0,285,143],[500,285,140]];
@@ -1063,6 +1094,16 @@ tone(986,0.1);
 function fire(e,a,s){
 shots.push([e.x,e.y,cos(a)*s,sin(a)*s]);
 }
+function counter(){
+parry = 0;
+hurt = max(hurt,22);
+energy = min(100.0,energy+20);
+delay = 0;
+jumps = 0;
+cloud(px,py-12,aqua,14);
+tone(1140,0.12);
+tell("Парирование  •  +20 ATP");
+}
 function combat(){
 let eat = tap("eat");
 if((down("hit") || down("mouse_hit") || tap("mouse_hit")) && swing <= 0 && burst <= 0){
@@ -1140,7 +1181,7 @@ fire(e,a-0.36,1.9);
 e.cool = 115-branch*23;
 }
 if(e.k == 3){
-e.cool = 111-17*phase;
+e.cool = 115-16*phase;
 if(phase > 1){
 for(let j of range(phase*3)){
 fire(e,age*0.05+j*6.283185/(phase*3),1.45);
@@ -1162,6 +1203,15 @@ hurt = 40;
 e.hp = 0;
 eat = false;
 cloud(e.x,e.y,"83ffe5",20);
+}
+else if(parry>0 && e.hp>0 && abs(dx)<26+extra && abs(dy)<27+extra && e.flash<=0){
+counter();
+e.flash = 7;
+e.cool = max(28,e.cool);
+if(!ground){
+vy = -6.5;
+spring_lift = 9;
+}
 }
 else if(swing >= 14-3*int(expedition) && e.flash <= 0 && abs(dx)<51+extra && dx*face > -17-extra && abs(dy)<35+extra){
 e.hp -= 1;
@@ -1223,7 +1273,19 @@ let b = shots[i];
 b[0] += b[2];
 b[1] += b[3];
 let shot_dx = b[0]-px;
-if(run_seed>0 && swing>=14-3*int(expedition) && abs(shot_dx)<54 && shot_dx*face>=0 && abs(b[1]-py+13)<30){
+if(parry>0 && abs(shot_dx)<25 && abs(b[1]-py+13)<25){
+counter();
+let reflect_dir = face;
+if(abs(b[2])>0.1){
+reflect_dir = 1;
+if(b[2]>0){
+reflect_dir = -1;
+}
+}
+pulse_shots.push([b[0],b[1],reflect_dir*10.0,41]);
+shots.splice(i,1);
+}
+else if(run_seed>0 && swing>=14-3*int(expedition) && abs(shot_dx)<54 && shot_dx*face>=0 && abs(b[1]-py+13)<30){
 shots.splice(i,1);
 energy = min(100.0,energy+5);
 cloud(b[0],b[1],aqua,6);
@@ -1248,6 +1310,13 @@ chain = 0;
 hurt -= 1;
 duration -= 1;
 delay -= 1;
+parry -= 1;
+recovery -= 1;
+if(expedition && tap("parry") && recovery<=0 && burst<=0){
+parry = 10;
+recovery = 42;
+tone(615,0.05);
+}
 swing -= 1;
 burst -= 1;
 buffer -= 1;
@@ -1494,7 +1563,7 @@ clock_fx = 75.0;
 }
 camera_x = 0.0;
 if(expedition && mode!="menu"){
-camera_x = clamp(draw_x-280.0,0.0,zone_length-640.0);
+camera_x = clamp(int(draw_x)-280.0,0.0,zone_length-640.0);
 }
 }
 function fleck(x,y,r,c){
@@ -1516,12 +1585,15 @@ disc(x,y,r*0.8,c+"20");
 }
 disc(x,y,r*0.34,c+"18");
 }
+function parallax_offset(scroll){
+return scroll*0.026;
+}
 function backdrop(){
 let sky = ["150f29","051729","190d24"][zone];
 let tone_mid = ["68204b","095062","781936"][zone];
 let lit = ["ff846f","5cffdc","ff435c"][zone];
 let shadow = ["130f23","041429","130b1b"][zone];
-let shift = (draw_x-int(draw_x/840)*840)*0.09;
+let shift = parallax_offset(camera_x);
 let tm = clock_fx*0.012;
 draw_sky(sky,tone_mid,shift);
 for(let j of range(8)){
@@ -1546,7 +1618,7 @@ disc(x+cos(a)*r*0.81,y+sin(a)*r*0.81,1+n%4,lit+"23");
 for(let j of range(5)){
 let seed = room*17+j*97;
 let points = [];
-for(let i of range(-14,177,4)){
+for(let i of range(-14,185,4)){
 let x = i*4-shift*1.6+43;
 let y = j*85+23*sin(i*0.07+seed)+16*sin(i*0.031+tm*0.2+j);
 points.push(point(x,y));
@@ -1701,6 +1773,12 @@ let eye_x = hx+(side*2.2+0.46*f)*sx;
 box(eye_x-0.65*s,hy+sy*(0.96-blink*0.5),1.35*s,blink*sy,aqua);
 box(eye_x-0.65*s,hy+sy*(0.96-blink*0.5),s,s*0.72,milk);
 }
+if(parry>0 && s==2){
+for(let i of range(20)){
+let theta = i*0.314159+clock_fx*0.08;
+disc(x+cos(theta)*23,y-13+sin(theta)*23,1.6,aqua);
+}
+}
 if(swing>=10-3*int(expedition) && s==2){
 let prog = clamp((21-3*int(expedition)-swing+blend)/12.0,0.0,1.0);
 let arc = -1.52+prog*3.35;
@@ -1811,6 +1889,26 @@ function visible_x(x,margin){
 return !expedition || (x>=camera_x-margin && x<=camera_x+640+margin);
 }
 function draw_expedition_objects(){
+if(zone==2 && visible_x(arena_x,32)){
+let seal = aqua;
+if(boss){
+seal = red;
+box(arena_x-6,0,12,285,"72164c88");
+box(arena_x-1,0,2,285,"ffbaca");
+for(let n of range(28)){
+let sy = n*10;
+let wave_x = sin(clock_fx*0.085+n*0.76)*6;
+disc(arena_x+wave_x,sy,3,seal);
+disc(arena_x-wave_x,sy,2,"ffc1dc");
+}
+}
+for(let sy of [5,279]){
+halo(arena_x,sy,21,seal);
+box(arena_x-12,sy-5,24,11,"24132f");
+box(arena_x-10,sy-3,20,6,seal);
+fleck(arena_x,sy,4,milk);
+}
+}
 for(let s of springs){
 if(visible_x(s[0],26)){
 let bounce = sin(clock_fx*0.15+s[0])*2;
@@ -2257,6 +2355,13 @@ for(let i of range(1,4)){
 box(33+i*30,32,1,6,ui_deep);
 }
 if(expedition){
+let guard_color = aqua;
+if(recovery>0){
+guard_color = ui_muted;
+}
+plate(8,56,95,17,"081925","254553");
+label_at(55,68,"F  ПАРИРОВАНИЕ",guard_color,9);
+box(12,71,87*clamp(1.0-recovery/42.0,0.0,1.0),1,aqua);
 label_at(49,49,"ATP",ui_muted,9);
 for(let i of range(11)){
 let c = "355060";
@@ -2622,3 +2727,22 @@ function testUI(){
  console.log("CELL_UI_BROWSER_OK",values)
 }
 testUI()
+
+function testCounter(){
+ const verify=(ok,msg)=>{if(!ok)throw Error(msg)}
+ held={};pressed={};saved=[0,0,0,0,0,5233,0,1,0,0,0];resume_run()
+ foes=[];shots=[[px+10,py-12,-2,0]];energy=30;delay=15;hurt=0
+ const life=hp
+ pressed={parry:true};motion_step()
+ verify(hp===life&&shots.length===0&&pulse_shots.length===1&&pulse_shots[0][2]>0&&energy>=50&&delay===0,'counter')
+ pressed={parry:true};motion_step();verify(parry<=0&&recovery>0,'cooldown')
+ for(const x of [840,1680,2520]){
+   prev_x=x-1;px=x+1;interpolate_frame(0);const a=parallax_offset(camera_x)
+   interpolate_frame(1);verify(abs(parallax_offset(camera_x)-a)<0.1,'scroll')
+ }
+ zone=2;checkpoint_id=3;start_expedition();px=arena_x+16;py=285;set_sector()
+ held={left:true};pressed={};for(let i=0;i<20;i++)motion_step()
+ verify(boss&&px>=arena_x+12,'seal');interpolate_frame(1);render_game()
+ console.log('CELL_COUNTER_SCROLL_SEAL_OK')
+}
+testCounter()

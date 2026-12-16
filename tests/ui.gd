@@ -148,6 +148,19 @@ func run():
     await RenderingServer.frame_post_draw
     var confirm = root.get_texture().get_image()
     assert(confirm.save_png("res://screenshots/13-Confirm.png")==OK)
+    scene.zone = 2
+    scene.checkpoint_id = 3
+    scene.start_expedition()
+    scene.px = 3050
+    scene.py = 285
+    scene.set_sector()
+    step("parry")
+    assert(scene.boss and scene.parry>0)
+    scene.interpolate_frame(1.0)
+    scene.ui_tick(0.7)
+    scene.queue_redraw()
+    await RenderingServer.frame_post_draw
+    assert(root.get_texture().get_image().save_png("res://screenshots/14-OMEGA.png")==OK)
     for size in [Vector2i(960,540),Vector2i(1280,720),Vector2i(1024,768),Vector2i(1280,600)]:
         root.size = size
         await process_frame

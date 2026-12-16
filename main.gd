@@ -1,6 +1,6 @@
 extends Node2D
 
-var keys = {"left":[KEY_A,KEY_LEFT],"right":[KEY_D,KEY_RIGHT],"up":[KEY_W,KEY_UP],"down":[KEY_S,KEY_DOWN],"jump":[KEY_SPACE],"hit":[KEY_J],"eat":[KEY_K],"dash":[KEY_SHIFT],"esc":[KEY_ESCAPE],"book":[KEY_TAB],"full":[KEY_F11],"ok":[KEY_ENTER,KEY_KP_ENTER],"map":[KEY_M],"inventory":[KEY_I],"shoot":[KEY_Q],"shop":[KEY_B]}
+var keys = {"left":[KEY_A,KEY_LEFT],"right":[KEY_D,KEY_RIGHT],"up":[KEY_W,KEY_UP],"down":[KEY_S,KEY_DOWN],"jump":[KEY_SPACE],"parry":[KEY_F],"hit":[KEY_J],"eat":[KEY_K],"dash":[KEY_SHIFT],"esc":[KEY_ESCAPE],"book":[KEY_TAB],"full":[KEY_F11],"ok":[KEY_ENTER,KEY_KP_ENTER],"map":[KEY_M],"inventory":[KEY_I],"shoot":[KEY_Q],"shop":[KEY_B]}
 var pressed = {}
 var held = {}
 var bank = {}
@@ -46,7 +46,7 @@ func set_quality(q):
 func apply_display():
     Engine.max_fps = frame_limit
     if DisplayServer.get_name()!="headless":
-        DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+        DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if frame_limit in [30,60] else DisplayServer.VSYNC_DISABLED)
     var factor = resolution/100.0
     get_window().content_scale_size = Vector2i(roundi(640*factor),roundi(360*factor))
     scale = Vector2.ONE*factor
@@ -270,7 +270,9 @@ func _input(event):
         Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if hit else Input.CURSOR_ARROW)
     if event is InputEventMouseButton:
         var button = event.button_index
-        if button==MOUSE_BUTTON_XBUTTON1:
+        if button==MOUSE_BUTTON_XBUTTON2:
+            button = 6
+        elif button==MOUSE_BUTTON_XBUTTON1:
             button = 5
         elif button==MOUSE_BUTTON_WHEEL_UP or button==MOUSE_BUTTON_WHEEL_DOWN:
             button = 4
@@ -659,6 +661,8 @@ var buffer = 0
 var jumps = 0
 var burst = 0
 var delay = 0
+var parry = 0
+var recovery = 0
 var swing = 0
 var hurt = 0
 var death = 0
@@ -737,6 +741,8 @@ func set_sector():
             tone(780,0.22)
     if zone==2 and px>=arena_x+16 and not boss:
         boss = true
+        lastx = arena_x+24
+        lasty = 285
         age = 0
         shots = []
         spawn(3,[arena_x+230,285,240])
@@ -773,6 +779,8 @@ func start_expedition():
     face = 1
     burst = 0
     delay = 0
+    parry = 0
+    recovery = 0
     swing = 0
     hurt = 0
     chain = 0
@@ -811,16 +819,31 @@ func build_expedition():
             floor_width = 500
         tiles.append([start,285,floor_width])
         var profile = shelf_profiles[zone][part]
-        var x_positions = [84,164,246,326,422]
+        var layout = (part+zone*2+run_seed%5)%5
+        var x_positions = [[84,164,246,326,422],[27,117,246,353,414],[108,183,246,321,403],[43,157,246,340,425],[70,147,246,311,392]][layout]
         for j in range(5):
             var x = start+x_positions[j]+((run_seed+part*11+j*7)%13)-6
             var y = profile[j]
+            if j==1 and layout==1:
+                y = 116
+            if j==3 and layout==3:
+                y = 238
+            if j==4 and layout==4:
+                y = 144
             var platform = [x,y,72+(part*17+j*9+zone*7)%26]
             tiles.append(platform)
             if j%2==0:
                 gems.append([x+platform[2]*0.5,y-25])
             if (part>0 or zone>0) and (j==0 or j==3):
                 spawn((zone+part+j+run_seed%3)%3,platform)
+        if zone>0 and part%2==1:
+            var ridge = start+36
+            if zone==2:
+                ridge = start+342
+            tiles.append([ridge,90,90])
+            tiles.append([ridge+55,154,58])
+            gems.append([ridge+42,68])
+            caches.append([ridge+68,74,1])
         if part%2==0 or zone>0:
             springs.append([start+156+part*10,285])
         if zone>0 and part%2==0:
@@ -1178,6 +1201,8 @@ func pointer_click(button,x,y):
             return "eat"
         if button==3 or button==4:
             return "dash"
+        if button==6 and expedition:
+            return "parry"
         if button==5:
             return "jump"
     return ""
@@ -1335,6 +1360,8 @@ func enter_room():
     jumps = 0
     burst = 0
     delay = 0
+    parry = 0
+    recovery = 0
     swing = 0
     hurt = 0
     tiles = [[0,285,143],[500,285,140]]
@@ -1440,6 +1467,16 @@ func collect():
 func fire(e,a,s):
     shots.append([e.x,e.y,cos(a)*s,sin(a)*s])
 
+func counter():
+    parry = 0
+    hurt = max(hurt,22)
+    energy = min(100.0,energy+20)
+    delay = 0
+    jumps = 0
+    cloud(px,py-12,aqua,14)
+    tone(1140,0.12)
+    tell("Парирование  •  +20 ATP")
+
 func combat():
     var eat = tap("eat")
     if (down("hit") or down("mouse_hit") or tap("mouse_hit")) and swing <= 0 and burst <= 0:
@@ -1498,7 +1535,7 @@ func combat():
                 fire(e,a-0.36,1.9)
                 e.cool = 115-branch*23
             if e.k == 3:
-                e.cool = 111-17*phase
+                e.cool = 115-16*phase
                 if phase > 1:
                     for j in range(phase*3):
                         fire(e,age*0.05+j*6.283185/(phase*3),1.45)
@@ -1514,6 +1551,13 @@ func combat():
             e.hp = 0
             eat = false
             cloud(e.x,e.y,"83ffe5",20)
+        elif parry>0 and e.hp>0 and abs(dx)<26+extra and abs(dy)<27+extra and e.flash<=0:
+            counter()
+            e.flash = 7
+            e.cool = max(28,e.cool)
+            if not ground:
+                vy = -6.5
+                spring_lift = 9
         elif swing >= 14-3*int(expedition) and e.flash <= 0 and abs(dx)<51+extra and dx*face > -17-extra and abs(dy)<35+extra:
             e.hp -= 1
             if e.k==3 and (e.hp==16 or e.hp==8):
@@ -1561,7 +1605,16 @@ func combat():
         b[0] += b[2]
         b[1] += b[3]
         var shot_dx = b[0]-px
-        if run_seed>0 and swing>=14-3*int(expedition) and abs(shot_dx)<54 and shot_dx*face>=0 and abs(b[1]-py+13)<30:
+        if parry>0 and abs(shot_dx)<25 and abs(b[1]-py+13)<25:
+            counter()
+            var reflect_dir = face
+            if abs(b[2])>0.1:
+                reflect_dir = 1
+                if b[2]>0:
+                    reflect_dir = -1
+            pulse_shots.append([b[0],b[1],reflect_dir*10.0,41])
+            shots.remove_at(i)
+        elif run_seed>0 and swing>=14-3*int(expedition) and abs(shot_dx)<54 and shot_dx*face>=0 and abs(b[1]-py+13)<30:
             shots.remove_at(i)
             energy = min(100.0,energy+5)
             cloud(b[0],b[1],aqua,6)
@@ -1581,6 +1634,12 @@ func play():
     hurt -= 1
     duration -= 1
     delay -= 1
+    parry -= 1
+    recovery -= 1
+    if expedition and tap("parry") and recovery<=0 and burst<=0:
+        parry = 10
+        recovery = 42
+        tone(615,0.05)
     swing -= 1
     burst -= 1
     buffer -= 1
@@ -1775,7 +1834,7 @@ func interpolate_frame(fraction):
         clock_fx = 75.0
     camera_x = 0.0
     if expedition and mode!="menu":
-        camera_x = clamp(draw_x-280.0,0.0,zone_length-640.0)
+        camera_x = clamp(int(draw_x)-280.0,0.0,zone_length-640.0)
 
 func fleck(x,y,r,c):
     box(x-r,y,r*2+1,1,c)
@@ -1792,12 +1851,15 @@ func halo(x,y,r,c):
         disc(x,y,r*0.8,c+"20")
     disc(x,y,r*0.34,c+"18")
 
+func parallax_offset(scroll):
+    return scroll*0.026
+
 func backdrop():
     var sky = ["150f29","051729","190d24"][zone]
     var tone_mid = ["68204b","095062","781936"][zone]
     var lit = ["ff846f","5cffdc","ff435c"][zone]
     var shadow = ["130f23","041429","130b1b"][zone]
-    var shift = (draw_x-int(draw_x/840)*840)*0.09
+    var shift = parallax_offset(camera_x)
     var tm = clock_fx*0.012
     draw_sky(sky,tone_mid,shift)
     for j in range(8):
@@ -1817,7 +1879,7 @@ func backdrop():
     for j in range(5):
         var seed = room*17+j*97
         var points = []
-        for i in range(-14,177,4):
+        for i in range(-14,185,4):
             var x = i*4-shift*1.6+43
             var y = j*85+23*sin(i*0.07+seed)+16*sin(i*0.031+tm*0.2+j)
             points.append(point(x,y))
@@ -1945,6 +2007,10 @@ func avatar(x,y,s):
         var eye_x = hx+(side*2.2+0.46*f)*sx
         box(eye_x-0.65*s,hy+sy*(0.96-blink*0.5),1.35*s,blink*sy,aqua)
         box(eye_x-0.65*s,hy+sy*(0.96-blink*0.5),s,s*0.72,milk)
+    if parry>0 and s==2:
+        for i in range(20):
+            var theta = i*0.314159+clock_fx*0.08
+            disc(x+cos(theta)*23,y-13+sin(theta)*23,1.6,aqua)
     if swing>=10-3*int(expedition) and s==2:
         var prog = clamp((21-3*int(expedition)-swing+blend)/12.0,0.0,1.0)
         var arc = -1.52+prog*3.35
@@ -2035,6 +2101,22 @@ func visible_x(x,margin):
     return not expedition or (x>=camera_x-margin and x<=camera_x+640+margin)
 
 func draw_expedition_objects():
+    if zone==2 and visible_x(arena_x,32):
+        var seal = aqua
+        if boss:
+            seal = red
+            box(arena_x-6,0,12,285,"72164c88")
+            box(arena_x-1,0,2,285,"ffbaca")
+            for n in range(28):
+                var sy = n*10
+                var wave_x = sin(clock_fx*0.085+n*0.76)*6
+                disc(arena_x+wave_x,sy,3,seal)
+                disc(arena_x-wave_x,sy,2,"ffc1dc")
+        for sy in [5,279]:
+            halo(arena_x,sy,21,seal)
+            box(arena_x-12,sy-5,24,11,"24132f")
+            box(arena_x-10,sy-3,20,6,seal)
+            fleck(arena_x,sy,4,milk)
     for s in springs:
         if visible_x(s[0],26):
             var bounce = sin(clock_fx*0.15+s[0])*2
@@ -2381,6 +2463,12 @@ func hud():
     for i in range(1,4):
         box(33+i*30,32,1,6,ui_deep)
     if expedition:
+        var guard_color = aqua
+        if recovery>0:
+            guard_color = ui_muted
+        plate(8,56,95,17,"081925","254553")
+        label_at(55,68,"F  ПАРИРОВАНИЕ",guard_color,9)
+        box(12,71,87*clamp(1.0-recovery/42.0,0.0,1.0),1,aqua)
         label_at(49,49,"ATP",ui_muted,9)
         for i in range(11):
             var c = "355060"
