@@ -1,0 +1,39 @@
+name: CELL v0.2.7 screenshots
+on:
+  push:
+    branches: [screenshots-v027]
+    paths: [tests/screenshots.gd, .github/workflows/screenshots.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Capture the game's actual frames
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip -o "$RUNNER_TEMP/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          cell_godot="$RUNNER_TEMP/Godot_v4.4.1-stable_linux.x86_64"
+          chmod +x "$cell_godot"
+          if ! command -v xvfb-run || ! command -v xauth; then
+            sudo apt-get update -qq
+            sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          fi
+          mkdir -p screenshots
+          "$cell_godot" --headless --import
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a "$cell_godot" --audio-driver Dummy --script res://tests/screenshots.gd --quit-after 300 2>&1 | tee "$RUNNER_TEMP/screenshots.log"
+          grep -q '^CELL_SCREENSHOTS_OK$' "$RUNNER_TEMP/screenshots.log"
+          test "$(find screenshots -name '*.png' | wc -l)" -eq 5
+          file screenshots/*.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CELL-v0.2.7-Screenshots
+          path: screenshots/
+      - name: Publish screenshots on the existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload v0.2.7 screenshots/*.png --repo "$GITHUB_REPOSITORY"
