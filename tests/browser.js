@@ -2764,6 +2764,46 @@ summary_screen();
 }
 layer(1.0,0.0,1.0);
 }
+let roaming = false;
+let camera_y = 0.0;
+let region = 0;
+let anchor = 0;
+let discovered = [0];
+let genes = [];
+let depleted = [];
+let slain = [];
+let active_chunks = [];
+let region_names = ["Заброшенная поверхность","Исследовательская лаборатория"];
+let coords = [[0,0],[1,0]];
+let chunk_w = 1280;
+let chunk_h = 540;
+function wx(i){
+return coords[i][0]*chunk_w;
+}
+function wy(i){
+return coords[i][1]*chunk_h;
+}
+function region_at(x,y){
+for(let i of range(coords.length)){
+if(x>=wx(i) && x<wx(i)+chunk_w && y>=wy(i) && y<wy(i)+chunk_h){
+return i;
+}
+}
+return -1;
+}
+function nearby_chunks(x,y){
+let ids = [];
+for(let i of range(coords.length)){
+if(abs(wx(i)+chunk_w*0.5-x)<chunk_w*0.5+560 && abs(wy(i)+chunk_h*0.5-y)<chunk_h*0.5+310){
+ids.push(i);
+}
+}
+return ids;
+}
+function save_world(){
+if(!world_write([1,anchor,cells,lost,stamp,pulse_rank,sprint_rank,region,discovered,genes,depleted,slain])){
+tell("Ошибка записи мира");
+}}
 function checks(){let tests=[];function check(flag,name){if(!flag)throw Error(name);tests.push(name)}
 pressed={ok:1};update_game();check(mode==='play'&&saved.length===7,'start')
 pressed={esc:1};update_game();check(mode==='pause','pause')

@@ -258,6 +258,25 @@ func ink_color(c):
     col.a *= ui_opacity
     return col
 
+func world_read():
+    var file = FileAccess.open(save_path+".world",FileAccess.READ)
+    if file:
+        var a = file.get_var()
+        if a is Array and a.size()==12:
+            for i in range(12):
+                if (i<8 and not a[i] is int) or (i>=8 and not a[i] is Array):
+                    return []
+            return a
+    return []
+
+func world_write(a):
+    var file = FileAccess.open(save_path+".world",FileAccess.WRITE)
+    if not file:
+        return false
+    file.store_var(a)
+    file.close()
+    return true
+
 func persist(a):
     var f = FileAccess.open(save_path,FileAccess.WRITE)
     if f:
@@ -2802,3 +2821,40 @@ func render_game():
     else:
         summary_screen()
     layer(1.0,0.0,1.0)
+
+var roaming = false
+var camera_y = 0.0
+var region = 0
+var anchor = 0
+var discovered = [0]
+var genes = []
+var depleted = []
+var slain = []
+var active_chunks = []
+var region_names = ["Заброшенная поверхность","Исследовательская лаборатория"]
+var coords = [[0,0],[1,0]]
+var chunk_w = 1280
+var chunk_h = 540
+
+func wx(i):
+    return coords[i][0]*chunk_w
+
+func wy(i):
+    return coords[i][1]*chunk_h
+
+func region_at(x,y):
+    for i in range(coords.size()):
+        if x>=wx(i) and x<wx(i)+chunk_w and y>=wy(i) and y<wy(i)+chunk_h:
+            return i
+    return -1
+
+func nearby_chunks(x,y):
+    var ids = []
+    for i in range(coords.size()):
+        if abs(wx(i)+chunk_w*0.5-x)<chunk_w*0.5+560 and abs(wy(i)+chunk_h*0.5-y)<chunk_h*0.5+310:
+            ids.append(i)
+    return ids
+
+func save_world():
+    if not world_write([1,anchor,cells,lost,stamp,pulse_rank,sprint_rank,region,discovered,genes,depleted,slain]):
+        tell("Ошибка записи мира")

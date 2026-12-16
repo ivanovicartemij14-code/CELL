@@ -8,6 +8,8 @@ function label_at(x,y,s,c,n){ctx.fillStyle='#'+c;ctx.textAlign='center';ctx.font
 let ac;
 function unlock(){try{ac??=new AudioContext();if(ac.state==='suspended')ac.resume()}catch{}}
 function tone(f,t){if(!ac||!volume)return;let a=ac.createOscillator(),g=ac.createGain(),now=ac.currentTime;a.frequency.value=f;a.type=t<.3?'triangle':'sine';g.gain.setValueAtTime(0,now);g.gain.linearRampToValueAtTime(volume*.022,now+.009);g.gain.exponentialRampToValueAtTime(.0001,now+t);a.connect(g).connect(ac.destination);a.start();a.stop(now+t+.01)}
+function world_read(){try{const a=JSON.parse(localStorage.getItem('cell.world'));if(Array.isArray(a)&&a.length===12&&a.slice(0,8).every(Number.isSafeInteger)&&a.slice(8).every(Array.isArray))return a}catch{}return []}
+function world_write(a){try{localStorage.setItem("cell.world",JSON.stringify(a));return true}catch{return false}}
 function persist(a){try{localStorage.setItem('cell01.v1',JSON.stringify(a));return true}catch{return false}}
 function screen(){try{(document.fullscreenElement?document.exitFullscreen():main.requestFullscreen()).catch(()=>{})}catch{}}
 const {abs,min,max,sin,cos,atan2,trunc:int}=Math,str=String,clamp=(n,a,b)=>max(a,min(b,n)),move_toward=(n,b,k)=>n+clamp(b-n,-k,k);
@@ -2780,6 +2782,46 @@ summary_screen();
 }
 layer(1.0,0.0,1.0);
 }
+let roaming = false;
+let camera_y = 0.0;
+let region = 0;
+let anchor = 0;
+let discovered = [0];
+let genes = [];
+let depleted = [];
+let slain = [];
+let active_chunks = [];
+let region_names = ["Заброшенная поверхность","Исследовательская лаборатория"];
+let coords = [[0,0],[1,0]];
+let chunk_w = 1280;
+let chunk_h = 540;
+function wx(i){
+return coords[i][0]*chunk_w;
+}
+function wy(i){
+return coords[i][1]*chunk_h;
+}
+function region_at(x,y){
+for(let i of range(coords.length)){
+if(x>=wx(i) && x<wx(i)+chunk_w && y>=wy(i) && y<wy(i)+chunk_h){
+return i;
+}
+}
+return -1;
+}
+function nearby_chunks(x,y){
+let ids = [];
+for(let i of range(coords.length)){
+if(abs(wx(i)+chunk_w*0.5-x)<chunk_w*0.5+560 && abs(wy(i)+chunk_h*0.5-y)<chunk_h*0.5+310){
+ids.push(i);
+}
+}
+return ids;
+}
+function save_world(){
+if(!world_write([1,anchor,cells,lost,stamp,pulse_rank,sprint_rank,region,discovered,genes,depleted,slain])){
+tell("Ошибка записи мира");
+}}
 try{const prefs=JSON.parse(localStorage.getItem('cell.ui'));if(Array.isArray(prefs)&&(prefs.length===2||prefs.length===3)&&prefs.every(Number.isInteger)){volume=clamp(prefs[0],0,5);detail=clamp(prefs[1],0,1);theme_id=clamp(prefs[2]||0,0,5)}}catch{}
 document.addEventListener('fullscreenchange',()=>fullscreen=!!document.fullscreenElement);
 try{let v=JSON.parse(localStorage.getItem('cell01.v1'));if(Array.isArray(v)&&(v.length===5||(v.length===11&&v[7]===1&&v[5]>=1&&v[5]<=65520&&v[8]>=0&&v[8]<3+Number(v[0]===2)&&[0,1,2].includes(v[9])&&[0,1,2].includes(v[10]))||(v.length===7&&v[5]>=0&&v[5]<=65520&&[0,1].includes(v[6])))&&v.every(Number.isSafeInteger)&&routes[v[0]]?.[v[1]]!==undefined)saved=v}catch{}
