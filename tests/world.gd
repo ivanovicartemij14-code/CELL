@@ -113,17 +113,12 @@ func replay(s):
         var y = s.wy(i)+462
         s.pressed = {}
         s.held = {}
-        if i==3 and s.region<3 and s.region!=0:
-            s.pressed = {"map":true}
-            s.motion_step()
-            s.pressed = {}
-            s.pointer_click(1,116,125)
-            s.motion_step()
-            continue
-        if i==3 and s.region==0:
-            s.pressed = {"down":true}
-            s.motion_step()
-            continue
+        if i==3 and s.region<3:
+            x = 130
+            if (s.region==0 and s.near_node()) or s.lift_to>=0:
+                s.pressed = {"down":true}
+                s.motion_step()
+                continue
         if i==s.region and i<4:
             var t = s.ledges[i][step]
             x = s.wx(i)+t[0]+36

@@ -664,6 +664,9 @@ func update_pulses():
         pulse[0] += pulse[2]
         pulse[1] += pulse[4]
         pulse[3] -= 1
+        if blocked(pulse[0],pulse[1]):
+            pulse_shots.remove_at(i)
+            continue
         for e in foes:
             if abs(e.x-pulse[0])>33:
                 continue
@@ -1322,6 +1325,9 @@ func combat():
         var b = shots[i]
         b[0] += b[2]
         b[1] += b[3]
+        if blocked(b[0],b[1]):
+            shots.remove_at(i)
+            continue
         var shot_dx = b[0]-px
         if parry>0 and abs(shot_dx)<25 and abs(b[1]-py+13)<25:
             counter()
@@ -1416,7 +1422,7 @@ func play():
             if lock[3]==1 and px<=lock[0]-12 and next_x>lock[0]-12:
                 next_x = lock[0]-12
                 vx = 0
-        px = next_x
+        px = sweep_wall(next_x)
         if roaming and vault:
             px = clamp(px,wx(region)+320,wx(region)+930)
         elif roaming and boss:
@@ -1426,11 +1432,21 @@ func play():
     else:
         px = clamp(px+vx,10,627)
     var old = py
+    var rail = ladder_at()
+    if rail>=0 and (down("up") or down("down")) and not down("jump") and burst<=0:
+        vx = 0
+        px = move_toward(px,rails[rail][0],2.0)
+        vy = 3.2*(int(down("down"))-int(down("up")))
+        jumps = 0
+        grace = 5
     py += vy
+    ground = false
+    sweep_vertical(old)
     if roaming:
         py = max(wy(region)+24,py)
-    ground = false
     for t in tiles:
+        if rail>=0 and down("down") and t[1]<rails[rail][2]-2:
+            continue
         if t[1]<old or t[1]>py:
             continue
         if px>=t[0]-5 and px<=t[0]+t[2]+5 and old<=t[1] and py>=t[1] and vy>=0:
@@ -2037,6 +2053,7 @@ func world():
         clip_y = camera_y
         layer(1.0,-camera_y,1.0)
     draw_offset = camera_x
+    structure_art()
     for t in tiles:
         if t[1]>camera_y-60 and t[1]<camera_y+380 and visible_x(t[0]+t[2]*0.5,t[2]*0.5+16):
             cached_tissue(t)
@@ -2605,6 +2622,8 @@ func stream_chunks():
     if same_ids(ids,active_chunks):
         return
     active_chunks = ids
+    solids = []
+    rails = []
     var prev_foes = foes
     foes = []
     tiles = []
@@ -2615,6 +2634,7 @@ func stream_chunks():
     for i in ids:
         var x = wx(i)
         var y = wy(i)
+        install_room(i)
         for k in range(0,parcels[i][2],320):
             tiles.append([x+k,y+462,min(320,parcels[i][2]-k)])
         for j in range(ledges[i].size()):
@@ -2921,6 +2941,7 @@ func gate_note(i):
 
 func ride_lift():
     var target = wy(lift_to)+462
+    px = move_toward(px,wx(region)+130,4.0)
     py = move_toward(py,target,7)
     stream_chunks()
     if py==target:
@@ -3045,6 +3066,8 @@ func toggle_vault():
     hurt = 40
     active_chunks = []
     if vault:
+        solids = []
+        rails = []
         tiles = []
         foes = []
         gems = []
@@ -3089,3 +3112,78 @@ func vault_art():
             fleck(tx,ty-28+sin(clock_fx*0.07)*5,10,gold)
             label_at(tx,ty-54,relics[region],milk,12)
     label_at(x+370,y+419,"W • Выйти",milk,11)
+
+var solids = []
+var rails = []
+var buildings = [[[0,0,83,336],[189,0,143,93],[758,0,35,206],[704,314,178,22],[859,336,23,42],[1005,0,24,187],[1180,0,100,344]],[[0,0,81,344],[182,0,17,177],[200,0,370,54],[662,0,34,283],[566,281,165,23],[660,304,36,83],[792,84,38,172],[812,66,347,22],[1150,302,130,46]],[[0,0,77,348],[177,0,223,74],[400,0,21,163],[683,321,242,24],[736,345,26,38],[1088,0,34,282],[1122,0,158,96],[1240,126,40,208]],[[0,0,72,329],[187,0,40,219],[240,0,390,48],[640,0,36,114],[688,325,255,28],[701,353,35,42],[966,0,32,134],[1126,220,154,88],[1160,308,120,54]],[[0,0,78,362],[185,0,23,306],[229,0,152,119],[486,0,41,131],[531,0,360,45],[1000,0,280,58],[1230,58,50,239]],[[0,0,81,303],[190,0,60,78],[467,0,38,185],[520,0,175,46],[1150,0,130,93],[1198,93,82,265]],[[0,0,175,358],[175,0,153,132],[328,0,45,165],[430,0,470,55],[914,0,306,81],[1250,0,30,462]]]
+var ladders = [[[565,280,462],[968,327,462]],[[280,268,462],[1084,229,462]],[[480,340,462],[968,198,462]],[[403,362,462],[1035,357,462]],[[417,349,462]],[[368,192,462]],[[467,166,462]]]
+
+func install_room(i):
+    for p in buildings[i]:
+        solids.append([wx(i)+p[0],wy(i)+p[1],p[2],p[3],i])
+    for p in ladders[i]:
+        rails.append([wx(i)+p[0],wy(i)+p[1],wy(i)+p[2]])
+
+func ladder_at():
+    for i in range(rails.size()):
+        var r = rails[i]
+        if abs(px-r[0])<13 and py>=r[1] and py<=r[2]:
+            return i
+    return -1
+
+func blocked(x,y):
+    for p in solids:
+        if x>p[0] and x<p[0]+p[2] and y>p[1] and y<p[1]+p[3]:
+            return true
+    return false
+
+func sweep_wall(nx):
+    for p in solids:
+        if py<=p[1] or py-24>=p[1]+p[3]:
+            continue
+        if px<=p[0]-9 and nx>p[0]-9:
+            nx = p[0]-9
+            vx = 0
+        if px>=p[0]+p[2]+9 and nx<p[0]+p[2]+9:
+            nx = p[0]+p[2]+9
+            vx = 0
+    return nx
+
+func sweep_vertical(old):
+    for p in solids:
+        if px<=p[0]-9 or px>=p[0]+p[2]+9:
+            continue
+        if old<=p[1] and py>=p[1]:
+            py = p[1]
+            vy = 0
+            ground = true
+        var low = p[1]+p[3]+24
+        if old>=low and py<low:
+            py = low
+            vy = 0
+
+func structure_art():
+    if not vault:
+        for i in active_chunks:
+            if i>=3 or not visible_x(wx(i)+130,68):
+                continue
+            var shaft = wx(i)+130
+            box(shaft-46,462,92,540,"030d1bc0")
+            for side in [-39,39]:
+                box(shaft+side,462,4,540,"1c495a")
+                for y in range(475,1002,42):
+                    box(shaft+side-2,y,8,7,aqua)
+            if lift_to>=0 and abs(px-shaft)<59:
+                box(shaft-38,py,76,11,"245565")
+                box(shaft-38,py,76,3,gold)
+    for rail in rails:
+        if visible_x(rail[0],20):
+            for side in [-10,10]:
+                box(rail[0]+side,rail[1],3,rail[2]-rail[1],"579698")
+            for y in range(rail[1],rail[2],11):
+                box(rail[0]-9,y,20,3,"75b8b8")
+    for p in solids:
+        if p[1]+p[3]<camera_y-15 or p[1]>camera_y+380 or not visible_x(p[0]+p[2]*0.5,p[2]*0.5+22):
+            continue
+        box(p[0],p[1],p[2],p[3],"0e1828")
+        box(p[0],p[1]+p[3]-3,p[2],3,hues[p[4]])

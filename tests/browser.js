@@ -295,6 +295,10 @@ let pulse = pulse_shots[i];
 pulse[0] += pulse[2];
 pulse[1] += pulse[4];
 pulse[3] -= 1;
+if(blocked(pulse[0],pulse[1])){
+pulse_shots.splice(i,1);
+continue;
+}
 for(let e of foes){
 if(abs(e.x-pulse[0])>33){
 continue;
@@ -1146,6 +1150,10 @@ for(let i of range(shots.length-1,-1,-1)){
 let b = shots[i];
 b[0] += b[2];
 b[1] += b[3];
+if(blocked(b[0],b[1])){
+shots.splice(i,1);
+continue;
+}
 let shot_dx = b[0]-px;
 if(parry>0 && abs(shot_dx)<25 && abs(b[1]-py+13)<25){
 counter();
@@ -1268,7 +1276,7 @@ next_x = lock[0]-12;
 vx = 0;
 }
 }
-px = next_x;
+px = sweep_wall(next_x);
 if(roaming && vault){
 px = clamp(px,wx(region)+320,wx(region)+930);
 }
@@ -1283,12 +1291,24 @@ else{
 px = clamp(px+vx,10,627);
 }
 let old = py;
+let rail = ladder_at();
+if(rail>=0 && (down("up") || down("down")) && !down("jump") && burst<=0){
+vx = 0;
+px = move_toward(px,rails[rail][0],2.0);
+vy = 3.2*(int(down("down"))-int(down("up")));
+jumps = 0;
+grace = 5;
+}
 py += vy;
+ground = false;
+sweep_vertical(old);
 if(roaming){
 py = max(wy(region)+24,py);
 }
-ground = false;
 for(let t of tiles){
+if(rail>=0 && down("down") && t[1]<rails[rail][2]-2){
+continue;
+}
 if(t[1]<old || t[1]>py){
 continue;
 }
@@ -2054,6 +2074,7 @@ clip_y = camera_y;
 layer(1.0,-camera_y,1.0);
 }
 draw_offset = camera_x;
+structure_art();
 for(let t of tiles){
 if(t[1]>camera_y-60 && t[1]<camera_y+380 && visible_x(t[0]+t[2]*0.5,t[2]*0.5+16)){
 bake_tissue(t);
@@ -2749,6 +2770,8 @@ if(same_ids(ids,active_chunks)){
 return;
 }
 active_chunks = ids;
+solids = [];
+rails = [];
 let prev_foes = foes;
 foes = [];
 tiles = [];
@@ -2759,6 +2782,7 @@ vents = [];
 for(let i of ids){
 let x = wx(i);
 let y = wy(i);
+install_room(i);
 for(let k of range(0,parcels[i][2],320)){
 tiles.push([x+k,y+462,min(320,parcels[i][2]-k)]);
 }
@@ -3146,6 +3170,7 @@ return ["","","Нужен рывок из лаборатории","","Нужен
 }
 function ride_lift(){
 let target = wy(lift_to)+462;
+px = move_toward(px,wx(region)+130,4.0);
 py = move_toward(py,target,7);
 stream_chunks();
 if(py==target){
@@ -3300,6 +3325,8 @@ burst = 0;
 hurt = 40;
 active_chunks = [];
 if(vault){
+solids = [];
+rails = [];
 tiles = [];
 foes = [];
 gems = [];
@@ -3353,6 +3380,105 @@ label_at(tx,ty-54,relics[region],milk,12);
 }
 label_at(x+370,y+419,"W • Выйти",milk,11);
 }
+let solids = [];
+let rails = [];
+let buildings = [[[0,0,83,336],[189,0,143,93],[758,0,35,206],[704,314,178,22],[859,336,23,42],[1005,0,24,187],[1180,0,100,344]],[[0,0,81,344],[182,0,17,177],[200,0,370,54],[662,0,34,283],[566,281,165,23],[660,304,36,83],[792,84,38,172],[812,66,347,22],[1150,302,130,46]],[[0,0,77,348],[177,0,223,74],[400,0,21,163],[683,321,242,24],[736,345,26,38],[1088,0,34,282],[1122,0,158,96],[1240,126,40,208]],[[0,0,72,329],[187,0,40,219],[240,0,390,48],[640,0,36,114],[688,325,255,28],[701,353,35,42],[966,0,32,134],[1126,220,154,88],[1160,308,120,54]],[[0,0,78,362],[185,0,23,306],[229,0,152,119],[486,0,41,131],[531,0,360,45],[1000,0,280,58],[1230,58,50,239]],[[0,0,81,303],[190,0,60,78],[467,0,38,185],[520,0,175,46],[1150,0,130,93],[1198,93,82,265]],[[0,0,175,358],[175,0,153,132],[328,0,45,165],[430,0,470,55],[914,0,306,81],[1250,0,30,462]]];
+let ladders = [[[565,280,462],[968,327,462]],[[280,268,462],[1084,229,462]],[[480,340,462],[968,198,462]],[[403,362,462],[1035,357,462]],[[417,349,462]],[[368,192,462]],[[467,166,462]]];
+function install_room(i){
+for(let p of buildings[i]){
+solids.push([wx(i)+p[0],wy(i)+p[1],p[2],p[3],i]);
+}
+for(let p of ladders[i]){
+rails.push([wx(i)+p[0],wy(i)+p[1],wy(i)+p[2]]);
+}
+}
+function ladder_at(){
+for(let i of range(rails.length)){
+let r = rails[i];
+if(abs(px-r[0])<13 && py>=r[1] && py<=r[2]){
+return i;
+}
+}
+return -1;
+}
+function blocked(x,y){
+for(let p of solids){
+if(x>p[0] && x<p[0]+p[2] && y>p[1] && y<p[1]+p[3]){
+return true;
+}
+}
+return false;
+}
+function sweep_wall(nx){
+for(let p of solids){
+if(py<=p[1] || py-24>=p[1]+p[3]){
+continue;
+}
+if(px<=p[0]-9 && nx>p[0]-9){
+nx = p[0]-9;
+vx = 0;
+}
+if(px>=p[0]+p[2]+9 && nx<p[0]+p[2]+9){
+nx = p[0]+p[2]+9;
+vx = 0;
+}
+}
+return nx;
+}
+function sweep_vertical(old){
+for(let p of solids){
+if(px<=p[0]-9 || px>=p[0]+p[2]+9){
+continue;
+}
+if(old<=p[1] && py>=p[1]){
+py = p[1];
+vy = 0;
+ground = true;
+}
+let low = p[1]+p[3]+24;
+if(old>=low && py<low){
+py = low;
+vy = 0;
+}
+}
+}
+function structure_art(){
+if(!vault){
+for(let i of active_chunks){
+if(i>=3 || !visible_x(wx(i)+130,68)){
+continue;
+}
+let shaft = wx(i)+130;
+box(shaft-46,462,92,540,"030d1bc0");
+for(let side of [-39,39]){
+box(shaft+side,462,4,540,"1c495a");
+for(let y of range(475,1002,42)){
+box(shaft+side-2,y,8,7,aqua);
+}
+}
+if(lift_to>=0 && abs(px-shaft)<59){
+box(shaft-38,py,76,11,"245565");
+box(shaft-38,py,76,3,gold);
+}
+}
+}
+for(let rail of rails){
+if(visible_x(rail[0],20)){
+for(let side of [-10,10]){
+box(rail[0]+side,rail[1],3,rail[2]-rail[1],"579698");
+}
+for(let y of range(rail[1],rail[2],11)){
+box(rail[0]-9,y,20,3,"75b8b8");
+}
+}
+}
+for(let p of solids){
+if(p[1]+p[3]<camera_y-15 || p[1]>camera_y+380 || !visible_x(p[0]+p[2]*0.5,p[2]*0.5+22)){
+continue;
+}
+box(p[0],p[1],p[2],p[3],"0e1828");
+box(p[0],p[1]+p[3]-3,p[2],3,hues[p[4]]);
+}}
 function checks(){}
 function worldTest(){
  slot=[];held={right:true};pressed={};enter_world()
@@ -3378,10 +3504,7 @@ function playWorld(){
    console.log("WORLD_GENE",i,frame,hp);stage++;step=0;continue
   }
   pressed={};held={}
-  if(i===3&&region<3&&region!==0){
-    pressed={map:true};motion_step();pressed={};pointer_click(1,116,125);motion_step();continue
-  }
-  if(i===3&&region===0){pressed={down:true};motion_step();continue}
+  if(i===3&&region<3){x=130;if(near_node()&&region===0||lift_to>=0){pressed={down:true};motion_step();continue}}
   if(i===region&&i<4){
     let t=ledges[i][step]
     x=wx(i)+t[0]+36;y=wy(i)+t[1]
