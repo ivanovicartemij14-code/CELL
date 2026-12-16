@@ -1,7 +1,7 @@
 name: CELL Windows x64
 on:
   push:
-    branches: [main, master, cell-demo]
+    branches: [main, master, cell-demo, world-overhaul]
     tags: ['v*']
   workflow_dispatch:
 permissions:
@@ -79,6 +79,14 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a godot --audio-driver Dummy --script res://tests/world.gd --quit-after 1500 2>&1 | tee /tmp/world.log
           grep -q WORLD_OK /tmp/world.log
           if grep -E 'SCRIPT ERROR|ERROR:' /tmp/world.log; then exit 1; fi
+          zip -j CELL-World.zip screenshots/World*.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CELL-World
+          path: |
+            CELL-World.zip
+            screenshots/World-map.png
+            screenshots/World-5.png
       - name: Export and package
         run: |
           set -euo pipefail
@@ -127,9 +135,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: CELL-Screenshots
+      - uses: actions/download-artifact@v4
+        with:
+          name: CELL-World
       - run: |
           tag="$GITHUB_REF_NAME"
           if [[ "$GITHUB_REF_TYPE" == branch ]]; then tag="v0.4.$GITHUB_RUN_NUMBER"; fi
-          gh release create "$tag" CELL-Windows-x64.zip CELL-Screenshots.zip screenshots/CELL-UI.png screenshots/15-Aim.png screenshots/16-Green.png --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CELL $tag" --notes "Windows x64 • Распакуйте архив и запустите CELL.exe."
+          gh release create "$tag" CELL-Windows-x64.zip CELL-Screenshots.zip screenshots/CELL-UI.png screenshots/15-Aim.png screenshots/16-Green.png CELL-World.zip screenshots/World-map.png screenshots/World-5.png --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CELL $tag" --notes "Windows x64 • Распакуйте архив и запустите CELL.exe."
         env:
           GH_TOKEN: ${{ github.token }}

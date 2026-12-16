@@ -3860,3 +3860,39 @@ function worldTest(){
  console.log("WORLD_CONTROL_OK")
 }
 worldTest()
+
+function playWorld(){
+ slot=[];held={};pressed={};switch_to("menu");slot=[];choice=options().indexOf("Открытый мир");pressed={ok:true};motion_step();pressed={}
+ let stage=0, step=0
+ const route=[0,1,2,3,4,5,6]
+ for(let frame=0;frame<14500;frame++){
+  if(mode==='win'){console.log("WORLD_WIN",frame,lost,genes);return}
+  if(mode==='dead'){pressed={ok:true};motion_step();step=0;continue}
+  let i=route[stage],x=wx(i)+130,y=wy(i)+462
+  if(genes.includes(i)){
+   console.log("WORLD_GENE",i,frame,hp);stage++;step=0;continue
+  }
+  pressed={};held={}
+  if(i===3&&region<3&&region!==0){
+    pressed={map:true};motion_step();pressed={};pointer_click(1,116,125);motion_step();continue
+  }
+  if(i===3&&region===0){pressed={down:true};motion_step();continue}
+  if(i===region&&i<4){
+    let t=ledges[i][step]
+    x=wx(i)+t[0]+36;y=wy(i)+t[1]
+    if(ground&&Math.abs(py-y)<1&&Math.abs(px-x)<33&&step<2){step++;continue}
+    if(ground&&py-y>92){step=Math.max(0,step-1);continue}
+  }
+  if(i>=4)x=wx(i)+735
+  let dx=x-px
+  let target=foes.filter(e=>Math.abs(e.x-px)<350&&Math.abs(e.y-py)<290&&(!boss||e.k===3)).sort((a,b)=>Math.hypot(a.x-px,a.y-py)-Math.hypot(b.x-px,b.y-py))[0]
+  if(target)pointer_move(target.x-camera_x,target.y-camera_y)
+  let jump=(i===region&&i<4&&py>y+1&&Math.abs(dx)<160)||(boss&&frame%65<9)
+  held={right:dx>12,left:dx< -12,jump:true,mouse_hit:!!target,shoot:!!target}
+  pressed={jump:ground&&jump,parry:shots.some(b=>abs(px-b[0])<30&&abs(py-13-b[1])<28),eat:true}
+  motion_step();interpolate_frame(1)
+  if(frame%2500===0)console.log("WORLD_POS",region,px,py,i,step,mode,anchor,hp)
+ }
+ throw Error('world replay '+[stage,step,px,py,hp,genes,lost])
+}
+playWorld()
