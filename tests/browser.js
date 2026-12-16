@@ -652,6 +652,10 @@ toggle_vault();
 return;
 }
 if(roaming && lift_to>=0){
+if(tap("esc")){
+switch_to("pause");
+return;
+}
 ride_lift();
 return;
 }
@@ -3509,7 +3513,7 @@ label_at(x+370,y+419,"W • Выйти",milk,11);
 }
 let solids = [];
 let rails = [];
-let buildings = [[[0,0,83,336],[189,0,143,93],[758,0,35,206],[704,314,178,22],[859,336,23,42],[1005,0,24,187],[1180,0,100,344]],[[0,0,81,344],[182,0,17,177],[200,0,370,54],[662,0,34,283],[566,281,165,23],[660,304,36,83],[792,84,38,172],[812,66,347,22],[1150,302,130,46]],[[0,0,77,348],[177,0,223,74],[400,0,21,163],[683,321,242,24],[736,345,26,38],[1088,0,34,282],[1122,0,158,96],[1240,126,40,208]],[[0,0,72,329],[187,0,40,219],[240,0,390,48],[640,0,36,114],[688,325,255,28],[701,353,35,42],[966,0,32,134],[1126,220,154,88],[1160,308,120,54]],[[0,0,78,362],[185,0,23,306],[229,0,152,119],[486,0,41,131],[531,0,360,45],[1000,0,280,58],[1230,58,50,239]],[[0,0,81,303],[190,0,60,78],[467,0,38,185],[520,0,175,46],[1150,0,130,93],[1198,93,82,265]],[[0,0,175,358],[175,0,153,132],[328,0,45,165],[430,0,470,55],[914,0,306,81],[1250,0,30,462]]];
+let buildings = [[[0,0,83,336],[189,0,143,93],[758,0,35,206],[704,314,178,22],[859,336,23,42],[1005,0,24,187],[1180,0,100,344],[1106,411,58,18]],[[0,0,81,344],[182,0,17,177],[200,0,370,54],[662,0,34,283],[566,281,165,23],[660,304,36,83],[792,84,38,172],[812,66,347,22],[1150,302,130,46],[865,424,54,38],[911,441,30,21]],[[0,0,77,348],[177,0,223,74],[400,0,21,163],[683,321,242,24],[736,345,26,38],[1088,0,34,282],[1122,0,158,96],[1240,126,40,208],[1002,415,63,47]],[[0,0,72,329],[187,0,40,219],[240,0,390,48],[640,0,36,114],[688,325,255,28],[701,353,35,42],[966,0,32,134],[1126,220,154,88],[1160,308,120,54],[941,409,52,53],[984,438,32,24]],[[0,0,78,362],[185,0,23,306],[229,0,152,119],[486,0,41,131],[531,0,360,45],[1000,0,280,58],[1230,58,50,239],[444,416,46,46]],[[0,0,81,303],[190,0,60,78],[467,0,38,185],[520,0,175,46],[1150,0,130,93],[1198,93,82,265],[284,404,58,58]],[[0,0,175,358],[175,0,153,132],[328,0,45,165],[430,0,470,55],[914,0,306,81],[1250,0,30,462],[378,423,110,39]]];
 let ladders = [[[565,280,462],[968,327,462]],[[280,268,462],[1084,229,462]],[[480,340,462],[968,198,462]],[[403,362,462],[1035,357,462]],[[417,349,462]],[[368,192,462]],[[467,166,462]]];
 function install_room(i){
 for(let p of buildings[i]){
@@ -3893,6 +3897,7 @@ function playWorld(){
   let target=foes.filter(e=>Math.abs(e.x-px)<350&&Math.abs(e.y-py)<290&&(!boss||e.k===3)).sort((a,b)=>Math.hypot(a.x-px,a.y-py)-Math.hypot(b.x-px,b.y-py))[0]
   if(target)pointer_move(target.x-camera_x,target.y-camera_y)
   let jump=(i===region&&i<4&&py>y+1&&Math.abs(dx)<160)||(boss&&frame%65<9)
+  if(ground&&abs(dx)>32&&abs(vx)<.01&&frame>5)jump=true
   held={right:dx>12,left:dx< -12,jump:true,mouse_hit:!!target,shoot:!!target}
   pressed={jump:ground&&jump,parry:shots.some(b=>abs(px-b[0])<30&&abs(py-13-b[1])<28),eat:true}
   motion_step();interpolate_frame(1)
@@ -3912,3 +3917,37 @@ for(let i=0;i<7;i++){
  if(vault||!at_secret())throw Error('return')
 }
 console.log("WORLD_ARCHIVES_OK")
+
+function verifyComplex(){
+ const check=(v,name)=>{if(!v)throw Error(name)}
+ held={};pressed={};slot=[];enter_world()
+ for(let i=0;i<7;i++){
+  anchor=i;start_expedition()
+  for(let n=0;n<12;n++){
+    switch_to('fx');choice=n;let before=effects[n];pressed={ok:true};motion_step()
+    check(effects[n]!==before,'toggle '+n);motion_step();check(effects[n]===before,'restore '+n)
+  }
+  switch_to('play');pressed={};genes=[0,1,2,3,4,5,6]
+  for(let side of [-1,1]){
+    let other=region_at(px,py+side*540);if(other<0)continue
+    pressed=side<0?{up:true}:{down:true};motion_step();pressed={}
+    let lastY=py;for(let n=0;n<79;n++){motion_step();check(Math.abs(lastY-py)<=7.1,'lift jump');lastY=py}
+    check(region===other,'lift destination');anchor=i;start_expedition()
+  }
+  for(const p of solids.filter(p=>p[4]===i)){
+    px=p[0]-9;py=p[1]+15;check(sweep_wall(px+8)===px,'right edge')
+    px=p[0]+p[2]+9;check(sweep_wall(px-8)===px,'left edge')
+    px=p[0]+2;py=p[1]+p[3]+23;let old=py+3;sweep_vertical(old);check(py===old-2,'ceiling')
+  }
+ }
+ for(let i of [0,1,3,4,5]){
+  let x=wx(i)+1280
+  for(let step=-130,prev=0;step<=130;step++){
+    region=region_at(x+step,wy(i)+462);blend_zones(x+step,wy(i)+462)
+    const mix=biome_a===i?biome_weight:1
+    check(abs(prev-mix)<0.01,'blend '+i+' '+step);prev=mix
+  }
+ }
+ console.log('RESULT_EDGES_LIFTS_FX')
+}
+verifyComplex()

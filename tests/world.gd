@@ -40,6 +40,7 @@ func run():
         scene.px = scene.wx(i)+675
         scene.prev_x = scene.px
         scene.world_tick()
+        scene.blend_zones(scene.px,scene.py)
         scene.interpolate_frame(1)
         scene.ui_tick(0.7)
         scene.duration = 0
@@ -60,7 +61,25 @@ func run():
     scene.queue_redraw()
     await RenderingServer.frame_post_draw
     assert(root.get_texture().get_image().save_png("res://screenshots/World-map.png")==OK)
-    for quality in [0,2]:
+    scene.anchor = 0
+    scene.start_expedition()
+    scene.px = 1279
+    scene.prev_x = 1279
+    scene.blend_zones(scene.px,scene.py)
+    assert(abs(scene.biome_weight-0.5)<0.02 and scene.biome_b==1)
+    scene.stream_chunks()
+    scene.interpolate_frame(1.0)
+    scene.ui_tick(0.7)
+    scene.duration = 0
+    scene.queue_redraw()
+    await RenderingServer.frame_post_draw
+    assert(root.get_texture().get_image().save_png("res://screenshots/World-gate.png")==OK)
+    scene.switch_to("fx")
+    scene.ui_tick(0.7)
+    scene.queue_redraw()
+    await RenderingServer.frame_post_draw
+    assert(root.get_texture().get_image().save_png("res://screenshots/World-fx.png")==OK)
+    for quality in [0,1,2,3,4]:
         scene.anchor = 0
         scene.start_expedition()
         scene.px = 710
@@ -81,6 +100,7 @@ func run():
                 frames.append(Time.get_ticks_usec()-start)
         frames.sort()
         print("WORLD_FRAME quality=",quality," p50_us=",frames[60]," p95_us=",frames[113]," peak_chunks=",peak)
+    scene.set_quality(2)
     replay(scene)
     print("WORLD_OK")
     quit()
@@ -140,6 +160,8 @@ func replay(s):
                     distance = d
                     s.pointer_move(e.x-s.camera_x,e.y-s.camera_y)
         var jump = (i==s.region and i<4 and s.py>y+1 and abs(dx)<160) or (s.boss and frame%65<9)
+        if s.ground and abs(dx)>32 and abs(s.vx)<0.01 and frame>5:
+            jump = true
         s.held = {"right":dx>12,"left":dx< -12,"jump":true,"mouse_hit":distance<99999,"shoot":distance<99999}
         s.pressed = {"jump":s.ground and jump,"eat":true}
         for b in s.shots:
