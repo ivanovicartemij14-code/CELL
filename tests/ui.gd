@@ -93,7 +93,7 @@ func run():
     click_at(320,207)
     assert(scene.mode=="settings")
     await capture("08-Settings")
-    click_at(295,163)
+    click_at(295,139)
     scene.ui_tick(0.01)
     assert(scene.detail==0 and scene.ui_enter==1.0)
     step("ok")

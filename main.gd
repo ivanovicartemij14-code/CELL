@@ -24,7 +24,7 @@ var sample_skip = 0.5
 var fps_time = 0.0
 var fps_count = 0
 var fps_value = 0
-var quality_names = ["Очень низкие","Низкие","Средние","Высокие"]
+var quality_names = ["Potato","Low","Medium","High","Ultra"]
 var frame_choices = [30,60,120,0]
 var scale_choices = [60,75,90,100]
 var graphics_labels = ["Профиль","Лимит FPS","Масштаб","Свечение","Тени","Частицы","Постэффекты","Счётчик FPS","Автоподбор","Назад"]
@@ -36,12 +36,13 @@ var circle_stamp: ImageTexture
 var raster: Image
 
 func set_quality(q):
-    quality = clampi(q,0,3)
+    quality = clampi(q,0,4)
+    apply_fx(quality)
     detail = int(quality>0)
     glow_enabled = quality>=2
     shadows_enabled = quality>=2
     particles_enabled = quality>0
-    post_enabled = quality==3
+    post_enabled = quality>=3
 
 func apply_display():
     Engine.max_fps = frame_limit
@@ -63,7 +64,7 @@ func graphics_value(i):
 
 func change_graphics(i,direction):
     match i:
-        0: set_quality(posmod(quality+direction,4))
+        0: set_quality(posmod(quality+direction,5))
         1: frame_limit = frame_choices[posmod(frame_choices.find(frame_limit)+direction,4)]
         2: resolution = scale_choices[posmod(scale_choices.find(resolution)+direction,4)]
         3: glow_enabled = not glow_enabled
@@ -188,6 +189,7 @@ func cached_tissue(t):
 
 func _ready():
     prepare_circle()
+    init_fx()
     testing = "--verify" in OS.get_cmdline_user_args()
     if testing:
         save_path = "user://verify.save"
@@ -201,7 +203,10 @@ func _ready():
             theme_id = clampi(int(prefs.get_value("display","theme",0)),0,5)
             volume = clampi(int(prefs.get_value("audio","volume",3)),0,5)
             detail = clampi(int(prefs.get_value("display","effects",1)),0,1)
-            quality = clampi(int(prefs.get_value("perf","quality",2 if detail else 0)),0,3)
+            quality = clampi(int(prefs.get_value("perf","quality",2 if detail else 0)),0,4)
+            apply_fx(quality)
+            for i in range(effects.size()):
+                effects[i] = prefs.get_value("effects",str(i),effects[i])
             glow_enabled = prefs.get_value("perf","glow",detail>0)
             shadows_enabled = prefs.get_value("perf","shadows",detail>0)
             particles_enabled = prefs.get_value("perf","particles",detail>0)
@@ -226,6 +231,8 @@ func save_preferences():
     if testing or save_path!="user://cell01.save":
         return
     var prefs = ConfigFile.new()
+    for i in range(effects.size()):
+        prefs.set_value("effects",str(i),effects[i])
     prefs.set_value("audio","volume",volume)
     prefs.set_value("display","effects",detail)
     prefs.set_value("display","fullscreen",fullscreen)
@@ -434,9 +441,33 @@ func _process(dt):
         if ui_draw_needed(dt):
             queue_redraw()
 
+var overlay: ColorRect
+var fx_material: ShaderMaterial
+
+func init_fx():
+    overlay = ColorRect.new()
+    overlay.size = Vector2(640,360)
+    overlay.visible = false
+    overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    fx_material = ShaderMaterial.new()
+    fx_material.shader = preload("res://fx.gdshader")
+    overlay.material = fx_material
+    add_child(overlay)
+
+func refresh_fx():
+    overlay.visible = mode=="play" and post_enabled and (effects[0] or effects[1] or effects[2] or effects[3] or effects[4])
+    if not overlay.visible:
+        return
+    var c = ink_color(hues[biome_a]).lerp(ink_color(hues[biome_b]),biome_weight)
+    var heat = float(biome_a==4)*(1.0-biome_weight)+float(biome_b==4)*biome_weight
+    fx_material.set_shader_parameter("tint",Vector3(c.r,c.g,c.b))
+    fx_material.set_shader_parameter("grade",float(effects[4]))
+    fx_material.set_shader_parameter("flags",Vector4(float(effects[0] and glow_enabled),heat*float(effects[1]),float(effects[2]),float(effects[3])))
+
 func _draw():
     interpolate_frame(Engine.get_physics_interpolation_fraction())
     render_game()
+    refresh_fx()
     if fps_enabled or auto_quality:
         box(5,337,104,19,ink+"f0")
         label_at(57,351,("Тест " if auto_quality else "")+str(fps_value)+" FPS",aqua,11)
@@ -840,7 +871,9 @@ func options():
     if mode=="pause":
         return ["Вернуться","Инвентарь","Карта","Настройки","Атлас","В главное меню"]
     if mode=="settings":
-        return ["Звук","Эффекты","Режим экрана","Графика","Фон","Назад"]
+        return ["Звук","Эффекты","Режим экрана","Графика","Фон","Детали эффектов","Назад"]
+    if mode=="fx":
+        return fx_names
     if mode=="graphics":
         return graphics_labels
     if mode=="shop":
@@ -860,10 +893,12 @@ func ui_rect(i):
         return [64,158+34*i,208,29]
     if mode=="pause":
         return [203,98+32*i,234,27]
+    if mode=="fx":
+        return [118,58+21*i,404,19]
     if mode=="graphics":
         return [119,63+i*26,402,23]
     if mode=="settings":
-        return [162,105+32*i,316,30]
+        return [162,98+28*i,316,26]
     if mode=="confirm":
         return [204,177+37*i,232,31]
     if mode=="shop" and i<2:
@@ -1010,7 +1045,7 @@ func panel_input():
     if tap("esc"):
         if mode=="pause" or mode=="shop":
             switch_to("play")
-        elif mode=="graphics":
+        elif mode=="graphics" or mode=="fx":
             switch_to("settings")
         elif mode=="settings":
             switch_to(prior)
@@ -1022,6 +1057,16 @@ func panel_input():
         choice = (choice+items.size()-1)%items.size()
     if tap("down") or (mode=="shop" and tap("right")):
         choice = (choice+1)%items.size()
+    if mode=="fx":
+        if tap("ok") or tap("left") or tap("right"):
+            if choice==effects.size():
+                switch_to("settings")
+            else:
+                effects[choice] = not effects[choice]
+                if choice<5 and effects[choice]:
+                    post_enabled = true
+                save_preferences()
+        return
     if mode=="graphics":
         if tap("ok") or tap("left") or tap("right"):
             ui_idle = 0.0
@@ -1045,6 +1090,8 @@ func panel_input():
             screen()
         elif choice==3:
             switch_to("graphics")
+        elif choice==5:
+            switch_to("fx")
         elif choice==4:
             theme_id = (theme_id+1+4*int(tap("left")))%6
         else:
@@ -1079,7 +1126,7 @@ func tell(s):
 func cloud(x,y,c,n):
     if not particles_enabled or not visible_x(x,70):
         return
-    for i in range(min(n,max(0,[24,48,96,160][quality]-sparks.size()))):
+    for i in range(min(n,max(0,[24,48,96,160,192][quality]-sparks.size()))):
         sparks.append([x,y,sin(i*7.7)*2.1,cos(i*7.7)*2.1-0.8,24,c])
 
 func spawn(k,t):
@@ -1286,6 +1333,8 @@ func combat():
         elif swing >= 14-3*int(expedition) and e.flash <= 0 and in_slash(dx,dy,51+extra,35+extra,17+extra):
             var previous_health = e.hp
             e.hp -= 1+2*int(heavy)
+            if heavy and effects[10]:
+                hit_stop = 3
             if e.k==3 and ((previous_health>16 and e.hp<=16) or (previous_health>8 and e.hp<=8)):
                 hp = min(7,hp+3)
                 shots = []
@@ -1541,6 +1590,11 @@ var trail = []
 var hero_shell = ["     bbbbb     ","   bbcccccbba  ","  bccddcccccae "," bcddcccccccabe"," bccaaaaaaaaabe","bcaafffffffffae","bcaafffffffffae","bcaafffffffffae","ebcaafffffffaee"," ebbaaaaaaabee ","  eeabbbbbbee  ","    eeeeeee    "]
 
 func motion_step():
+    if hit_stop>0 and mode=="play":
+        hit_stop -= 1
+        if not tap("esc") and not tap("jump") and not tap("parry") and not tap("dash"):
+            return
+        hit_stop = 0
     camera_prev = camera_follow
     var old_zone = zone
     var old_room = room
@@ -1600,8 +1654,8 @@ func interpolate_frame(fraction):
         if abs(centre-draw_y)>95:
             centre = draw_y
         camera_y = max(0,int(centre)-235)
-        if impact>4 and post_enabled and detail>0:
-            camera_y += int(sin(impact*2)*impact*0.19)
+        if impact>4 and effects[9] and detail>0:
+            camera_y += int(sin((impact-blend)*1.13)*impact*0.19)
         return
     if expedition and mode!="menu":
         camera_x = clamp(int(draw_x)-280.0,0.0,zone_length-640.0)
@@ -1614,7 +1668,7 @@ func fleck(x,y,r,c):
 func halo(x,y,r,c):
     if not glow_enabled:
         return
-    if quality==3:
+    if quality>=3:
         for i in range(1,5):
             disc(x,y,r*i/4.0,c+"10")
     else:
@@ -1712,7 +1766,7 @@ func environment_layer(area,sky_pass):
         var h = 22+sin(i*0.71)*10+cos(i*0.35)*8
         disc(x,363-h*0.4,h,tone_mid)
         disc(x,367-h*0.4,h,shadow)
-        if quality==3:
+        if quality>=3:
             var stem = [point(x,352-h*1.26),point(x+sin(i+tm)*3,346-h*1.26),point(x+sin(i+2.1+tm)*3,340-h*1.26)]
             ribbon(stem,2,tone_mid)
             disc(x+sin(i+2.1+tm)*3,340-h*1.26,2,lit+"88")
@@ -2142,6 +2196,7 @@ func world():
         if not particles_enabled:
             break
         box(p[0]-p[2]*(1-blend),p[1]-p[3]*(1-blend),2,2,p[5])
+    atmosphere()
     if quality>0:
         foreground()
     targeting()
@@ -2530,6 +2585,8 @@ func render_game():
     elif mode=="pause":
         stage_frame(175,36,290,278,"Пауза","pause")
         button_list()
+    elif mode=="fx":
+        fx_panel()
     elif mode=="graphics":
         graphics_screen()
     elif mode=="settings":
@@ -3367,3 +3424,61 @@ func foreground():
             disc(x+37,y+16,27,"030717b3")
             disc(x+37,y+16,20,"10182b")
             disc(x+37,y+16,15,"040915")
+
+var effects = [false,false,false,false,false,true,true,true,true,true,true,true]
+var fx_names = ["Bloom","Марево реактора","Разделение цветов","Виньетка","Цветокоррекция","Туман","Лучи","Осадки","Разряды","Тряска","Стоп-кадр удара","Края при уроне","Назад"]
+var hit_stop = 0
+
+func apply_fx(q):
+    for i in range(effects.size()):
+        effects[i] = q>=[3,4,4,3,3,2,2,1,2,1,1,1][i]
+
+func fx_panel():
+    stage_frame(96,4,448,348,"Детали эффектов","bolt")
+    for i in range(fx_names.size()):
+        var rect = ui_rect(i)
+        var col = ui_muted
+        if choice==i:
+            col = aqua
+        plate(rect[0],rect[1],rect[2],rect[3],"0e2131",col)
+        label_at(245,rect[1]+14,fx_names[i],milk,11)
+        if i<effects.size():
+            label_at(466,rect[1]+14,["Выкл","Вкл"][int(effects[i])],col,11)
+    label_at(320,342,"Первые пять зависят от постэффектов",ui_muted,10)
+
+func atmosphere():
+    var x = camera_x
+    var y = camera_y
+    var t = clock_fx
+    if effects[5]:
+        for i in range(6):
+            disc(x+76+i*108+sin(t*0.008+i)*39,y+279+sin(t*0.014+i)*24,96,"9fdfff08")
+    if effects[6]:
+        for i in range(3):
+            var sx = x+106+i*252-int(camera_x*0.11)%252
+            for n in range(13):
+                box(sx-n*6,y+24+n*14,28+n*5,14,"b6faff08")
+    if effects[7] and particles_enabled:
+        for i in range(8+quality*5):
+            var sx = x+(i*113+1104-int(camera_x*0.17))%650
+            var sy = y+int(i*173+t*(2+i%4))%360
+            var owner = region_at(sx,sy)
+            if owner==0 or owner==3 or owner==5:
+                box(sx,sy,1,3+i%6,"90fdff63")
+    if effects[8] and particles_enabled and int(t)%110<9:
+        for i in active_chunks:
+            var hx = wx(i)+hazards[i]
+            var hy = wy(i)+434
+            if visible_x(hx,56) and abs(hy-py)<260:
+                var pts = []
+                for n in range(7):
+                    pts.append(point(hx-x-30+n*10,hy+sin(t*2+n*13)*8))
+                ribbon(pts,1.0,"c0ffff")
+                fleck(hx,hy,6,aqua)
+    if effects[11] and (impact>1 or hp<=2):
+        for i in range(5):
+            var c = "ff335518"
+            if impact>5 or sin(t*0.13)>0.4:
+                c = "ff31583a"
+            box(x+i*3,y,3,360,c)
+            box(x+637-i*3,y,3,360,c)

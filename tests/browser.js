@@ -21,13 +21,13 @@ let sample_skip = 0.5
 let fps_time = 0.0
 let fps_count = 0
 let fps_value = 0
-let quality_names = ["Очень низкие","Низкие","Средние","Высокие"]
+let quality_names = ["Potato","Low","Medium","High","Ultra"]
 let frame_choices = [30,60,120,0]
 let scale_choices = [60,75,90,100]
 let graphics_labels = ["Профиль","Лимит FPS","Масштаб","Свечение","Тени","Частицы","Постэффекты","Счётчик FPS","Автоподбор","Назад"]
 
 function set_quality(q){
- quality=q;detail=Number(q>0);glow_enabled=shadows_enabled=q>=2;particles_enabled=q>0;post_enabled=q===3;
+ apply_fx(q);quality=q;detail=Number(q>0);glow_enabled=shadows_enabled=q>=2;particles_enabled=q>0;post_enabled=q>=3;
 }
 function apply_display(){
  cv.width=640*resolution/100;cv.height=360*resolution/100;
@@ -36,7 +36,7 @@ function apply_display(){
 function change_graphics(i,direction){
  const cycle=(list,v)=>list[(list.indexOf(v)+direction+list.length)%list.length];
  if(i<7)auto_quality=false;
- if(i===0)set_quality((quality+direction+4)%4);
+ if(i===0)set_quality((quality+direction+5)%5);
  if(i===1)frame_limit=cycle(frame_choices,frame_limit);
  if(i===2)resolution=cycle(scale_choices,resolution);
  if(i===3)glow_enabled=!glow_enabled;
@@ -504,7 +504,10 @@ if(mode=="pause"){
 return ["Вернуться","Инвентарь","Карта","Настройки","Атлас","В главное меню"];
 }
 if(mode=="settings"){
-return ["Звук","Эффекты","Режим экрана","Графика","Фон","Назад"];
+return ["Звук","Эффекты","Режим экрана","Графика","Фон","Детали эффектов","Назад"];
+}
+if(mode=="fx"){
+return fx_names;
 }
 if(mode=="graphics"){
 return graphics_labels;
@@ -533,11 +536,14 @@ return [64,158+34*i,208,29];
 if(mode=="pause"){
 return [203,98+32*i,234,27];
 }
+if(mode=="fx"){
+return [118,58+21*i,404,19];
+}
 if(mode=="graphics"){
 return [119,63+i*26,402,23];
 }
 if(mode=="settings"){
-return [162,105+32*i,316,30];
+return [162,98+28*i,316,26];
 }
 if(mode=="confirm"){
 return [204,177+37*i,232,31];
@@ -740,7 +746,7 @@ if(tap("esc")){
 if(mode=="pause" || mode=="shop"){
 switch_to("play");
 }
-else if(mode=="graphics"){
+else if(mode=="graphics" || mode=="fx"){
 switch_to("settings");
 }
 else if(mode=="settings"){
@@ -757,6 +763,21 @@ choice = (choice+items.length-1)%items.length;
 }
 if(tap("down") || (mode=="shop" && tap("right"))){
 choice = (choice+1)%items.length;
+}
+if(mode=="fx"){
+if(tap("ok") || tap("left") || tap("right")){
+if(choice==effects.length){
+switch_to("settings");
+}
+else{
+effects[choice] = !effects[choice];
+if(choice<5 && effects[choice]){
+post_enabled = true;
+}
+save_preferences();
+}
+}
+return;
 }
 if(mode=="graphics"){
 if(tap("ok") || tap("left") || tap("right")){
@@ -788,6 +809,9 @@ screen();
 }
 else if(choice==3){
 switch_to("graphics");
+}
+else if(choice==5){
+switch_to("fx");
 }
 else if(choice==4){
 theme_id = (theme_id+1+4*int(tap("left")))%6;
@@ -836,7 +860,7 @@ function cloud(x,y,c,n){
 if(!particles_enabled || !visible_x(x,70)){
 return;
 }
-for(let i of range(min(n,max(0,[24,48,96,160][quality]-sparks.length)))){
+for(let i of range(min(n,max(0,[24,48,96,160,192][quality]-sparks.length)))){
 sparks.push([x,y,sin(i*7.7)*2.1,cos(i*7.7)*2.1-0.8,24,c]);
 }
 }
@@ -1100,6 +1124,9 @@ spring_lift = 9;
 else if(swing >= 14-3*int(expedition) && e.flash <= 0 && in_slash(dx,dy,51+extra,35+extra,17+extra)){
 let previous_health = e.hp;
 e.hp -= 1+2*int(heavy);
+if(heavy && effects[10]){
+hit_stop = 3;
+}
 if(e.k==3 && ((previous_health>16 && e.hp<=16) || (previous_health>8 && e.hp<=8))){
 hp = min(7,hp+3);
 shots = [];
@@ -1426,6 +1453,13 @@ let draw_y = 285.0;
 let trail = [];
 let hero_shell = ["     bbbbb     ","   bbcccccbba  ","  bccddcccccae "," bcddcccccccabe"," bccaaaaaaaaabe","bcaafffffffffae","bcaafffffffffae","bcaafffffffffae","ebcaafffffffaee"," ebbaaaaaaabee ","  eeabbbbbbee  ","    eeeeeee    "];
 function motion_step(){
+if(hit_stop>0 && mode=="play"){
+hit_stop -= 1;
+if(!tap("esc") && !tap("jump") && !tap("parry") && !tap("dash")){
+return;
+}
+hit_stop = 0;
+}
 camera_prev = camera_follow;
 let old_zone = zone;
 let old_room = room;
@@ -1500,8 +1534,8 @@ if(abs(centre-draw_y)>95){
 centre = draw_y;
 }
 camera_y = max(0,int(centre)-235);
-if(impact>4 && post_enabled && detail>0){
-camera_y += int(sin(impact*2)*impact*0.19);
+if(impact>4 && effects[9] && detail>0){
+camera_y += int(sin((impact-blend)*1.13)*impact*0.19);
 }
 return;
 }
@@ -1518,7 +1552,7 @@ function halo(x,y,r,c){
 if(!glow_enabled){
 return;
 }
-if(quality==3){
+if(quality>=3){
 for(let i of range(1,5)){
 disc(x,y,r*i/4.0,c+"10");
 }
@@ -1644,7 +1678,7 @@ let x = i*16-14;
 let h = 22+sin(i*0.71)*10+cos(i*0.35)*8;
 disc(x,363-h*0.4,h,tone_mid);
 disc(x,367-h*0.4,h,shadow);
-if(quality==3){
+if(quality>=3){
 let stem = [point(x,352-h*1.26),point(x+sin(i+tm)*3,346-h*1.26),point(x+sin(i+2.1+tm)*3,340-h*1.26)];
 ribbon(stem,2,tone_mid);
 disc(x+sin(i+2.1+tm)*3,340-h*1.26,2,lit+"88");
@@ -2194,6 +2228,7 @@ break;
 }
 box(p[0]-p[2]*(1-blend),p[1]-p[3]*(1-blend),2,2,p[5]);
 }
+atmosphere();
 if(quality>0){
 foreground();
 }
@@ -2671,6 +2706,9 @@ title_scene();
 else if(mode=="pause"){
 stage_frame(175,36,290,278,"Пауза","pause");
 button_list();
+}
+else if(mode=="fx"){
+fx_panel();
 }
 else if(mode=="graphics"){
 graphics_screen();
@@ -3703,6 +3741,82 @@ if(quality>=2){
 disc(x+37,y+16,27,"030717b3");
 disc(x+37,y+16,20,"10182b");
 disc(x+37,y+16,15,"040915");
+}
+}
+}
+let effects = [false,false,false,false,false,true,true,true,true,true,true,true];
+let fx_names = ["Bloom","Марево реактора","Разделение цветов","Виньетка","Цветокоррекция","Туман","Лучи","Осадки","Разряды","Тряска","Стоп-кадр удара","Края при уроне","Назад"];
+let hit_stop = 0;
+function apply_fx(q){
+for(let i of range(effects.length)){
+effects[i] = q>=[3,4,4,3,3,2,2,1,2,1,1,1][i];
+}
+}
+function fx_panel(){
+stage_frame(96,4,448,348,"Детали эффектов","bolt");
+for(let i of range(fx_names.length)){
+let rect = ui_rect(i);
+let col = ui_muted;
+if(choice==i){
+col = aqua;
+}
+plate(rect[0],rect[1],rect[2],rect[3],"0e2131",col);
+label_at(245,rect[1]+14,fx_names[i],milk,11);
+if(i<effects.length){
+label_at(466,rect[1]+14,["Выкл","Вкл"][int(effects[i])],col,11);
+}
+}
+label_at(320,342,"Первые пять зависят от постэффектов",ui_muted,10);
+}
+function atmosphere(){
+let x = camera_x;
+let y = camera_y;
+let t = clock_fx;
+if(effects[5]){
+for(let i of range(6)){
+disc(x+76+i*108+sin(t*0.008+i)*39,y+279+sin(t*0.014+i)*24,96,"9fdfff08");
+}
+}
+if(effects[6]){
+for(let i of range(3)){
+let sx = x+106+i*252-int(camera_x*0.11)%252;
+for(let n of range(13)){
+box(sx-n*6,y+24+n*14,28+n*5,14,"b6faff08");
+}
+}
+}
+if(effects[7] && particles_enabled){
+for(let i of range(8+quality*5)){
+let sx = x+(i*113+1104-int(camera_x*0.17))%650;
+let sy = y+int(i*173+t*(2+i%4))%360;
+let owner = region_at(sx,sy);
+if(owner==0 || owner==3 || owner==5){
+box(sx,sy,1,3+i%6,"90fdff63");
+}
+}
+}
+if(effects[8] && particles_enabled && int(t)%110<9){
+for(let i of active_chunks){
+let hx = wx(i)+hazards[i];
+let hy = wy(i)+434;
+if(visible_x(hx,56) && abs(hy-py)<260){
+let pts = [];
+for(let n of range(7)){
+pts.push(point(hx-x-30+n*10,hy+sin(t*2+n*13)*8));
+}
+ribbon(pts,1.0,"c0ffff");
+fleck(hx,hy,6,aqua);
+}
+}
+}
+if(effects[11] && (impact>1 || hp<=2)){
+for(let i of range(5)){
+let c = "ff335518";
+if(impact>5 || sin(t*0.13)>0.4){
+c = "ff31583a";
+}
+box(x+i*3,y,3,360,c);
+box(x+637-i*3,y,3,360,c);
 }}}
 function checks(){}
 function worldTest(){
