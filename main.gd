@@ -1251,6 +1251,15 @@ func pointer_move(x,y):
     return false
 
 func pointer_click(button,x,y):
+    if roaming and mode=="map" and button==1:
+        for i in range(coords.size()):
+            if abs(x-116-136*coords[i][0])<64 and abs(y-125-61*coords[i][1])<24:
+                destination = i
+                pressed["ok"] = true
+                return ""
+        if inside(ui_rect(0),x,y):
+            pressed["esc"] = true
+        return ""
     var on_menu = pointer_move(x,y)
     if button==1 and on_menu:
         ui_click = 1.0
@@ -1278,6 +1287,7 @@ func pointer_click(button,x,y):
     return ""
 
 func open_panel(panel):
+    destination = region
     prior = mode
     switch_to(panel)
 
@@ -1316,6 +1326,23 @@ func panel_input():
     if mode=="win":
         if tap("ok"):
             switch_to("menu")
+        return
+    if mode=="map" and roaming:
+        if tap("esc") or tap("map"):
+            switch_to(prior)
+        elif tap("right") or tap("down"):
+            destination = (destination+1)%coords.size()
+        elif tap("left") or tap("up"):
+            destination = (destination+coords.size()-1)%coords.size()
+        elif tap("ok"):
+            if destination==region:
+                switch_to(prior)
+            elif discovered.find(destination)>=0 and not boss:
+                anchor = destination
+                save_world()
+                enter_world()
+            else:
+                tone(135,0.12)
         return
     if mode=="atlas" or mode=="inventory" or mode=="map":
         if tap("ok") or tap("esc") or (mode=="atlas" and tap("book")) or tap(mode):
@@ -1777,7 +1804,7 @@ func play():
         if expedition:
             speed = 4.25+sprint_rank*0.32
         vx = move_toward(vx,axis*speed,0.64-0.10*int(not expedition))
-        if buffer>0 and (grace>0 or (jumps<2 and (zone>0 or room>=5 or (expedition and furthest_x>=500)))):
+        if buffer>0 and (grace>0 or (jumps<2 and (can_double()))):
             if grace>0:
                 jumps = 1
             else:
@@ -1791,7 +1818,7 @@ func play():
         if not down("jump") and spring_lift<=0 and vy < -4:
             vy = -4
         vy = min(10.0,vy+0.48)
-        if tap("dash") and delay<=0 and energy>=25 and (zone>1 or (zone==1 and room>=5) or (expedition and (zone>0 or furthest_x>=1500))):
+        if tap("dash") and delay<=0 and energy>=25 and (can_dash()):
             energy -= 25
             burst = 10
             delay = 32
@@ -2718,7 +2745,17 @@ func hud():
         box(12,6,149,2,red)
     plate(174,6,193,39,"081925","254553")
     label_at(270,21,location_text(),ui_light,11)
-    map_drawing(185,23,170,18,true)
+    if roaming:
+        for i in range(coords.size()):
+            var tint = "3b4760"
+            if discovered.find(i)>=0:
+                tint = aqua
+            if i==region:
+                tint = gold
+            box(198+coords[i][0]*37,27+coords[i][1]*7,33,5,tint)
+        box(198+coords[region][0]*37+int((px-wx(region))*30/chunk_w),26+coords[region][1]*7,2,7,milk)
+    else:
+        map_drawing(185,23,170,18,true)
     plate(375,6,80,31,"081925","254553")
     glyph("coin",392,21,gold)
     label_at(424,26,str(int(ui_cash+0.5)),gold,14+int(ui_cash_flash*3*detail))
@@ -2799,6 +2836,9 @@ func shop_screen():
     button(2,"Вернуться")
 
 func map_screen():
+    if roaming:
+        network_map()
+        return
     stage_frame(42,34,556,296,"Карта зоны","map")
     label_at(320,101,level_names[zone]+"   /   "+location_text(),ui_light,13)
     plate(63,112,514,123,"061420","214457")
@@ -2822,8 +2862,8 @@ func inventory_screen():
     glyph("coin",137,103,gold)
     label_at(202,108,"Молекулы   "+str(cells),gold,13)
     label_at(426,108,"Заряд   "+str(int(energy))+" / 100",ui_tint,13)
-    var double_jump = zone>0 or room>=5 or (expedition and furthest_x>=500)
-    var dash_ready = zone>1 or (zone==1 and room>=5) or (expedition and (zone>0 or furthest_x>=1500))
+    var double_jump = can_double()
+    var dash_ready = can_dash()
     var ranks = ["Ранг "+str(pulse_rank)+" / 2","Ранг "+str(sprint_rank)+" / 2",["Закрыт","Открыт"][int(double_jump)],["Закрыт","Открыт"][int(dash_ready)]]
     if not expedition:
         ranks[0] = "В экспедиции"
@@ -3045,7 +3085,67 @@ func stream_chunks():
         if e.k==3:
             foes.append(e)
 
+var destination = 0
+var gene_titles = ["Второй прыжок","Рывок","Регенерация","Фильтр","Термозащита","Биосвет","Иммунитет"]
+var map_titles = ["Поверхность","Лаборатория","Биосектор","Коллекторы","Реактор","Бездны","Ядро"]
+
+func can_double():
+    if roaming:
+        return genes.find(0)>=0
+    return zone>0 or room>=5 or (expedition and furthest_x>=500)
+
+func can_dash():
+    if roaming:
+        return genes.find(1)>=0
+    return zone>1 or (zone==1 and room>=5) or (expedition and (zone>0 or furthest_x>=1500))
+
+func network_map():
+    stage_frame(22,25,596,310,"Сеть узлов","map")
+    for i in range(coords.size()):
+        var x = 116+136*coords[i][0]
+        var y = 125+61*coords[i][1]
+        var edge = "294252"
+        if discovered.find(i)>=0:
+            edge = aqua
+        if destination==i:
+            edge = gold
+        if region_at(wx(i)+chunk_w,wy(i))>=0:
+            box(x+62,y,12,2,edge)
+        if region_at(wx(i),wy(i)+chunk_h)>=0:
+            box(x,y+21,2,19,edge)
+        plate(x-62,y-22,124,44,"0b1c2a",edge)
+        label_at(x,y-3,map_titles[i],edge,12)
+        var status = "Нет связи"
+        if discovered.find(i)>=0:
+            status = "Перенос"
+        if i==region:
+            status = "Вы здесь"
+        label_at(x,y+13,status,ui_muted,10)
+        if genes.find(i)>=0:
+            fleck(x+52,y+13,3,gold)
+    label_at(320,238,region_names[destination]+"   /   "+gene_titles[destination],gold,13)
+    label_at(320,260,"Стрелки и Enter или клик по узлу   •   M закрыть",ui_muted,11)
+    button(0,"Назад")
+
+func evolve(i):
+    if genes.find(i)<0:
+        genes.append(i)
+        flourish = 50
+        hp = 7
+        energy = 100
+        cloud(px,py-15,gold,32)
+        tone(970,0.32)
+        save_world()
+        tell("Мутация   •   "+gene_titles[i])
+
 func world_tick():
+    if genes.find(2)>=0 and age%600==0 and hurt<=0:
+        hp = min(7,hp+1)
+        feeding = 22
+    if region<4:
+        var gene = ledges[region][2]
+        if abs(px-wx(region)-gene[0]-36)<30 and abs(py-wy(region)-gene[1])<38:
+            evolve(region)
     var next = region_at(px,py)
     if next>=0 and next!=region:
         region = next
@@ -3061,6 +3161,17 @@ func world_tick():
 
 func world_art():
     for i in active_chunks:
+        if i<4 and genes.find(i)<0:
+            var gene = ledges[i][2]
+            var gx = wx(i)+gene[0]+36
+            var gy = wy(i)+gene[1]-24
+            if visible_x(gx,80):
+                halo(gx,gy,32,gold)
+                for n in range(8):
+                    var dx = sin(clock_fx*0.06+n*0.72)*7
+                    disc(gx+dx,gy+n*3-11,2,gold)
+                    disc(gx-dx,gy+n*3-11,2,aqua)
+                label_at(gx,gy-21,gene_titles[i],milk,10)
         var x = wx(i)+130
         var y = wy(i)+462
         if visible_x(x,140):

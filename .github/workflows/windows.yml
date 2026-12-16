@@ -1,7 +1,7 @@
 name: CELL Windows x64
 on:
   push:
-    branches: [main, master, cell-demo, world-overhaul]
+    branches: [main, master, cell-demo]
     tags: ['v*']
   workflow_dispatch:
 permissions:
