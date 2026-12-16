@@ -33,6 +33,7 @@ jobs:
           godot --headless --import 2>&1 | tee /tmp/import.log
           godot --headless --quit-after 12 -- --verify 2>&1 | tee /tmp/test.log
           grep -q "CELL_ROUTE 30 rooms" /tmp/test.log
+          grep -q CELL_GENERATION_OK /tmp/test.log
           grep -q CELL_TEST_OK /tmp/test.log
           if grep -E 'SCRIPT ERROR|ERROR:' /tmp/{import,test}.log; then exit 1; fi
           godot --headless --quit-after 8 2>&1 | tee /tmp/menu.log

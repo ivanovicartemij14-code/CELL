@@ -2,6 +2,9 @@ const {abs,min,max,sin,cos,atan2,trunc:int}=Math,str=String,clamp=(n,a,b)=>max(a
 function range(a,b,s=1){if(b===undefined){b=a;a=0}let v=[];for(let i=a;s>0?i<b:i>b;i+=s)v.push(i);return v}
 let held={},pressed={};const tap=k=>!!pressed[k],down=k=>!!held[k];
 function screen(){}function tone(){}function persist(){return true}function box(){}function disc(){}function label_at(){}
+function new_seed(){return 0}
+function point(x,y){return [x,y]}
+function ribbon(){}
 let zone = 0;
 let room = 0;
 let tick = 0;
@@ -49,14 +52,103 @@ let code = 0;
 let level_names = ["Пробуждение","Заражение","Первый очаг"];
 let routes = [[0,1,2,3,4,5,6,7,8],[3,9,10,6,11,12,13,7,14,15,16],[11,14,17,13,18,16,19,20,21,22]];
 let layouts = [[[175,248,112],[343,218,100]],[[166,230,92],[305,173,88],[443,225,75]],[[172,267,130],[361,254,123]],[[171,225,84],[279,166,96],[424,224,70]],[[154,252,95],[264,193,85],[378,140,96],[447,244,56]],[[187,189,90],[342,126,97],[430,228,70]],[[194,262,93],[320,155,102],[458,229,64]],[[171,182,89],[300,247,94],[404,138,88]],[[158,238,335],[269,130,94]],[[201,171,89],[373,174,90]],[[158,261,88],[287,142,91],[438,248,65]],[[179,211,79],[304,110,84],[433,216,72]],[[192,176,77],[380,244,80],[429,124,80]],[[170,258,65],[319,143,84],[442,203,62]],[[193,159,84],[382,166,92],[283,254,72]],[[178,251,90],[407,245,80],[318,120,68]],[[187,181,70],[400,144,74],[289,249,84]],[[182,246,66],[333,128,62],[455,240,54]],[[169,165,65],[375,243,68],[441,133,67]],[[167,245,80],[325,142,73],[463,228,56]],[[200,164,70],[415,166,64],[285,253,75]],[[174,248,81],[308,116,79],[445,241,65]],[[140,285,360],[155,193,94],[392,193,94]]];
-let hints = ["CELL-01, очнись. Иди вправо [D] и прыгай [Пробел].","Удерживай прыжок дольше, чтобы подняться выше.","[J] Удар мембраной. Уничтожь носителя для прохода.","Золотой контур — цель ослабла. [K] Поглотить и вернуть HP.","Собери молекулы. Каждые 8 дают единицу здоровья.","Открыт второй прыжок. Нажми пробел ещё раз в воздухе.","Синие споры летят по прямой. Перепрыгни их.","[Tab] Атлас клетки. Возвращайся той же клавишей.","Сигнал OMEGA пробился в ткани. Очисти переход."];
+let hints = ["CELL-01, очнись. Иди вправо [D] и прыгай [Пробел].","Удерживай прыжок дольше, чтобы подняться выше.","Удар [ЛКМ / J] отбивает споры. Очисти комнату.","Золотая цель ослабла. [ПКМ / K] Поглотить и вернуть HP.","Собери молекулы. Каждые 8 дают единицу здоровья.","Открыт второй прыжок. Нажми пробел ещё раз в воздухе.","Синие споры летят по прямой. Перепрыгни их.","[Tab] Атлас клетки. Возвращайся той же клавишей.","Сигнал OMEGA пробился в ткани. Очисти переход."];
 let atlas = ["Костный мозг образует клетки крови из стволовых клеток.","Лейкоциты участвуют в защите организма от инфекций.","Фагоцитоз — захват и переваривание частиц клеткой.","АТФ переносит энергию для клеточных процессов.","Антиген — структура, которую распознаёт иммунная система.","Клетки памяти ускоряют повторный иммунный ответ.","CELL-01 и инфекция OMEGA вымышлены."];
+let run_seed = 0;
+let branch = 0;
+let chain = 0;
+let combo_time = 0;
+let wave_pending = false;
+let mouse_x = -1.0;
+function room_roll(slot, limit){
+let n = (run_seed+9733*(zone*11+room+1)+6197*(branch+1)+1499*slot)%65521;
+return ((n*n+1013*slot+127)%65521)%limit;
+}
+function generated_room(){
+let width = 72+((zone*11+room)*11+run_seed%37)%37;
+let style = (room_roll(1,3)+branch)%3;
+let rise = [[56,101,62],[31,74,114],[67,61,97]][style];
+let platforms = [];
+for(let i of range(3)){
+let x = 151+i*113+room_roll(2+i,11);
+let y = 285-rise[i]-room_roll(5+i,15);
+let w = 79+room_roll(9+i,24);
+if(i==0){
+w = width;
+}
+platforms.push([x,y,w]);
+}
+if(room_roll(8,3)==0 || branch==1){
+platforms.push([295+room_roll(12,28),111-room_roll(13,20),63+room_roll(14,32)]);
+}
+return platforms;
+}
+function has_fork(){
+return run_seed>0 && (room==3 || room==6);
+}
+function exit_room(next_branch){
+if(has_fork()){
+branch = next_branch;
+}
+room += 1;
+if(room >= routes[zone].length){
+zone += 1;
+room = 0;
+branch = 0;
+}
+enter_room();
+tone(740,0.34);
+}
+function pointer_move(x,y){
+mouse_x = x;
+let menu_x = 320;
+if(mode=="menu"){
+menu_x = 192;
+}
+if(y>=160 && abs(x-menu_x)<=104){
+let row = int((y-160)/31);
+if(row<options().length && y-160-row*31<27){
+choice = row;
+return true;
+}
+}
+return false;
+}
+function pointer_click(button,x,y){
+let on_menu = pointer_move(x,y);
+if(mode=="play"){
+if(button==1){
+if(x>=604 && y>=0 && y<=30){
+pressed["esc"] = true;
+}
+else if(x>=552 && x<601 && y>=0 && y<=30){
+pressed["book"] = true;
+}
+else{
+return "mouse_hit";
+}
+}
+else if(button==2){
+return "eat";
+}
+else if(button==3 || button==4){
+return "dash";
+}
+else if(button==5){
+return "jump";
+}
+}
+else if(button==1 && (on_menu || mode=="dead" || mode=="win" || mode=="atlas")){
+pressed["ok"] = true;
+}
+return "";
+}
 function tell(s){
 message = s;
 duration = 215;
 }
 function cloud(x,y,c,n){
-for(let i of range(n)){
+for(let i of range(min(n,max(0,160-sparks.length)))){
 sparks.push([x,y,sin(i*7.7)*2.1,cos(i*7.7)*2.1-0.8,24,c]);
 }
 }
@@ -68,10 +160,10 @@ if(k == 3){
 x = 440;
 y = 243;
 }
-foes.push({"k":k,"x":x,"y":y,"ox":x,"oy":y,"home":x,"base":y,"span":t[2]*0.5-11,"hp":life,"cool":75,"flash":0,"dir":1});
+foes.push({"k":k,"x":x,"y":y,"ox":x,"oy":y,"home":x,"base":y,"span":t[2]*0.5-11,"hp":life,"cool":75+room_roll(int(x)%13,31)*int(run_seed>0),"flash":0,"dir":1});
 }
 function checkpoint(){
-saved = [zone,room,cells,lost,stamp];
+saved = [zone,room,cells,lost,stamp,run_seed,branch];
 if(!persist(saved)){
 if(duration<=0){
 tell("Сохранение доступно только до закрытия игры.");
@@ -104,14 +196,27 @@ gems = [];
 code = routes[zone][room];
 boss = code == 22;
 phase = 1;
-for(let t of layouts[code]){
+wave_pending = run_seed>0 && branch==1 && !boss && (room==4 || room==7);
+chain = 0;
+combo_time = 0;
+let room_layout = layouts[code];
+if(run_seed>0 && !boss){
+room_layout = generated_room();
+}
+for(let t of room_layout){
 tiles.push(t);
 if(!boss){
 gems.push([t[0]+t[2]*0.5,t[1]-38]);
 }
 }
+if(has_fork()){
+tiles.push([544,217,96]);
+}
 duration = 0;
-if(zone == 0){
+if(wave_pending){
+tell("Инфицированный ход • Приготовься к подкреплению");
+}
+else if(zone == 0){
 tell(hints[room]);
 }
 else if(room == 0){
@@ -142,7 +247,7 @@ if(zone == 2 || (zone == 1 && room >= 6)){
 spawn((k+2)%3,tiles[4]);
 }
 }
-if(room%3 == 0 || boss || (room == 5 && zone < 2)){
+if(room%3 == 0 || boss || (room == 5 && zone < 2) || (run_seed>0 && (room==4 || room==7))){
 hp = 7;
 energy = 100.0;
 checkpoint();
@@ -154,11 +259,18 @@ room = saved[1];
 cells = saved[2];
 lost = saved[3];
 stamp = saved[4];
+run_seed = 0;
+branch = 0;
+if(saved.length==7){
+run_seed = saved[5];
+branch = saved[6];
+}
 enter_room();
 }
 function damage(fall){
 if(hurt <= 0 || fall){
 hp -= 1;
+chain = 0;
 hurt = 68;
 tone(108,0.25);
 cloud(px,py-10,"ff5079",16);
@@ -194,7 +306,13 @@ shots.push([e.x,e.y,cos(a)*s,sin(a)*s]);
 }
 function combat(){
 let eat = tap("eat");
-if(down("hit") && swing <= 0 && burst <= 0){
+if((down("hit") || down("mouse_hit") || tap("mouse_hit")) && swing <= 0 && burst <= 0){
+if((down("mouse_hit") || tap("mouse_hit")) && abs(mouse_x-px)>4){
+face = 1;
+if(mouse_x<px){
+face = -1;
+}
+}
 swing = 21;
 tone(216,0.09);
 }
@@ -203,7 +321,17 @@ let e = foes[i];
 e.flash -= 1;
 e.cool -= 1;
 if(e.k == 0){
-e.x += e.dir*0.88;
+let speed = 0.88;
+if(run_seed>0 && zone+room>=4 && abs(px-e.x)<112 && abs(py-12-e.y)<30){
+let cycle = (age+int(e.home))%100;
+if(cycle<23){
+speed = 2.85;
+}
+else if(cycle>=83){
+speed = 0.12;
+}
+}
+e.x += e.dir*speed;
 if(abs(e.x-e.home) >= e.span){
 e.dir *= -1;
 }
@@ -230,12 +358,15 @@ let dx = e.x-px;
 let dy = e.y-py+12;
 if(e.k > 0 && e.cool <= 0){
 let a = atan2(-dy,-dx);
-fire(e,a,2.1);
-e.cool = 141;
+fire(e,a,2.1+branch*0.38);
+e.cool = 141-branch*32;
+if(run_seed>0 && e.k==1 && zone>=1 && branch==1){
+fire(e,a-0.18,2.4);
+}
 if(e.k >= 2){
 fire(e,a+0.36,1.9);
 fire(e,a-0.36,1.9);
-e.cool = 115;
+e.cool = 115-branch*23;
 }
 if(e.k == 3){
 e.cool = 111-17*phase;
@@ -277,16 +408,42 @@ tone(332,0.08);
 if(e.hp <= 0){
 foes.splice(i,1);
 collect();
+if(run_seed>0){
+chain += 1;
+combo_time = 210;
+if(chain==2){
+energy = 100.0;
+hp = min(7,hp+1);
+tell("Серия ×2 • +1 HP и полный ATP");
+}
+}
 if(boss){
 mode = "win";
 tone(1245,0.7);
 return;
 }
 if(foes.length == 0){
+if(wave_pending){
+wave_pending = false;
+spawn((room+zone)%3,tiles[3]);
+spawn((room+zone+1)%3,tiles[4]);
+tell("ПОДКРЕПЛЕНИЕ • Вторая волна");
+tone(95,0.32);
+}
+else if(has_fork()){
+tell("Справа: верхний ход с боем и наградой • Нижний ход безопаснее");
+}
+else if(branch==1 && (room==4 || room==7)){
+cells += 5;
+hp = min(7,hp+2);
+tell("Ход очищен • +5 молекул и +2 HP");
+}
+else{
 tell("Мембрана открыта • Иди к свету справа");
 }
 }
-else if(abs(dx)<17+extra && abs(dy)<19+extra && burst <= 0 && e.flash <= 0){
+}
+else if((e.k!=0 || run_seed==0 || age>28) && abs(dx)<17+extra && abs(dy)<19+extra && burst <= 0 && e.flash <= 0){
 damage(false);
 }
 }
@@ -294,7 +451,14 @@ for(let i of range(shots.length-1,-1,-1)){
 let b = shots[i];
 b[0] += b[2];
 b[1] += b[3];
-if(abs(b[0]-px)<11 && abs(b[1]-py+12)<14 && burst <= 0){
+let shot_dx = b[0]-px;
+if(run_seed>0 && swing>=14 && abs(shot_dx)<54 && shot_dx*face>=0 && abs(b[1]-py+13)<30){
+shots.splice(i,1);
+energy = min(100.0,energy+5);
+cloud(b[0],b[1],aqua,6);
+tone(880,0.07);
+}
+else if(abs(b[0]-px)<11 && abs(b[1]-py+12)<14 && burst <= 0){
 damage(false);
 shots.splice(i,1);
 }
@@ -306,6 +470,10 @@ shots.splice(i,1);
 function play(){
 age += 1;
 stamp += 1;
+combo_time -= 1;
+if(combo_time<=0){
+chain = 0;
+}
 hurt -= 1;
 duration -= 1;
 delay -= 1;
@@ -329,7 +497,7 @@ jumps = 0;
 grace = 6;
 }
 if(burst <= 0){
-if(axis != 0){
+if(axis != 0 && (swing<=0 || !down("mouse_hit"))){
 face = axis;
 }
 vx = move_toward(vx,axis*3.1,0.54);
@@ -391,14 +559,13 @@ collect();
 }
 }
 combat();
-if(mode == "play" && foes.length==0 && px>=597 && py>=237){
-room += 1;
-if(room >= routes[zone].length){
-zone += 1;
-room = 0;
+if(mode=="play" && foes.length==0 && px>=597){
+if(has_fork() && ground && abs(py-217)<2){
+exit_room(1);
 }
-enter_room();
-tone(740,0.34);
+else if(py>=237){
+exit_room(0);
+}
 }
 }
 function options(){
@@ -522,7 +689,7 @@ else if(item=="Новая игра" && saved.length>0){
 switch_to("confirm");
 }
 else if(item=="Новая игра" || item=="Начать заново"){
-saved = [0,0,0,0,0];
+saved = [0,0,0,0,0,new_seed(),0];
 resume_run();
 }
 else if(item=="Продолжить"){
@@ -626,8 +793,8 @@ box(x-1,y-1,3,3,c);
 }
 function halo(x,y,r,c){
 if(detail>0){
-for(let i of range(1,8)){
-disc(x,y,r*i/7.0,c+"09");
+for(let i of range(1,5)){
+disc(x,y,r*i/4.0,c+"10");
 }
 }
 disc(x,y,r*0.34,c+"18");
@@ -660,24 +827,17 @@ disc(x+cos(a)*r*0.81,y+sin(a)*r*0.81,1+n%4,lit+"23");
 }
 for(let j of range(5)){
 let seed = room*17+j*97;
-for(let i of range(-14,177)){
+let points = [];
+for(let i of range(-14,177,4)){
 let x = i*4-shift*1.6+43;
 let y = j*85+23*sin(i*0.07+seed)+16*sin(i*0.031+tm*0.2+j);
-let w = 3.0+2.7*sin(i*0.13+j);
-box(x,y,4,9+w,shadow+"80");
-box(x,y,5,2,lit+"32");
-if(detail>0 && i%7==0){
-disc(x+2,y+4,2,lit+"30");
+points.push(point(x,y));
+if(detail>0 && i%28==2){
+disc(x,y+3,2,lit+"39");
 }
 }
-}
-if(detail>0){
-for(let j of range(8)){
-let sx = j*103-58-shift*1.9;
-for(let i of range(12)){
-box(sx-i*3,0,4,270-i*12,lit+"05");
-}
-}
+ribbon(points,12,shadow+"a8");
+ribbon(points,2,lit+"39");
 }
 for(let i of range(27+detail*39)){
 let x = (i*107+810-draw_x*0.24+clock_fx*(0.11+0.07*(i%4)));
@@ -699,9 +859,8 @@ let h = 22+sin(i*0.71)*10+cos(i*0.35)*8;
 disc(x,363-h*0.4,h,tone_mid);
 disc(x,367-h*0.4,h,shadow);
 if(detail>0){
-for(let j of range(7)){
-box(x+sin(i+j*0.35+tm)*3,352-h*1.26-j*2,2,3,tone_mid);
-}
+let stem = [point(x,352-h*1.26),point(x+sin(i+tm)*3,346-h*1.26),point(x+sin(i+2.1+tm)*3,340-h*1.26)];
+ribbon(stem,2,tone_mid);
 disc(x+sin(i+2.1+tm)*3,340-h*1.26,2,lit+"88");
 }
 let cap = 9+sin(i*0.4+room)*8;
@@ -947,6 +1106,19 @@ let a = i*0.1848+clock_fx*0.025;
 disc(607+cos(a)*15,257+sin(a)*25,2+sin(a*3+clock_fx*0.09),gate);
 }
 label_at(607,262,">",gate,15);
+if(has_fork()){
+let upper = red;
+if(foes.length==0){
+upper = gold;
+}
+halo(608,196,29,upper);
+for(let i of range(20)){
+let a = i*0.314+clock_fx*0.033;
+disc(608+cos(a)*13,196+sin(a)*20,2,upper);
+}
+label_at(565,190,"ОЧАГ",upper,10);
+label_at(568,253,"ОБХОД",gate,10);
+}
 for(let g of gems){
 let y = g[1]+sin(clock_fx*0.07+g[0])*3;
 halo(g[0],y,17,gold);
@@ -963,7 +1135,9 @@ creature(e);
 for(let b of shots){
 let bx = b[0]-b[2]*(1-blend);
 let by = b[1]-b[3]*(1-blend);
+if(shots.length<28){
 halo(bx,by,14,red);
+}
 disc(bx-b[2]*2,by-b[3]*2,4,red+"66");
 disc(bx,by,5,red);
 disc(bx,by,2,milk);
@@ -1015,8 +1189,14 @@ box(12+25*i,20,1,4,ink);
 }
 label_at(133,26,"ATP",aqua,9);
 label_at(320,20,str(zone+1)+"   /   "+level_names[zone]+"     "+str(room+1)+" · "+str(routes[zone].length),milk,13);
-label_at(563,20,"◆  "+str(cells),gold,12);
-label_at(607,20,"TAB",aqua,10);
+label_at(518,20,"◆ "+str(cells),gold,12);
+box(552,3,49,24,"164052");
+box(604,3,33,24,"164052");
+label_at(576,20,"АТЛАС",aqua,10);
+label_at(620,20,"Ⅱ",aqua,15);
+if(chain>1 && combo_time>0){
+label_at(83,47,"СЕРИЯ ×"+str(chain),gold,12);
+}
 if(duration>0){
 box(37,311,566,30,ink+"ed");
 label_at(320,331,message,milk,12);
@@ -1083,9 +1263,10 @@ box(x-104,160+i*31,3,27,aqua);
 }
 label_at(x,179+i*31,items[i],c,15);
 }
-label_at(320,332,"↑  ↓    Выбор        ENTER    Принять        F11    Экран",milk,11);}
+label_at(320,332,"Мышь или ↑ ↓ / Enter    •    F11  Экран",milk,11);
+}
 function checks(){let tests=[];function check(flag,name){if(!flag)throw Error(name);tests.push(name)}
-pressed={ok:1};update_game();check(mode==='play'&&saved.length===5,'start')
+pressed={ok:1};update_game();check(mode==='play'&&saved.length===7,'start')
 pressed={esc:1};update_game();check(mode==='pause','pause')
 pressed={ok:1};update_game();check(mode==='play','resume')
 pressed={book:1};update_game();check(mode==='atlas','atlas');update_game()
@@ -1114,3 +1295,29 @@ for(let step=0;step<65000;step++){
  update_game()
 }return log.slice(-5)}
 let result=run();console.log(result);if(result[0]!=="win")throw Error("incomplete")
+for (let seed of [1,37,1100,4922,49337,65520]) {
+    const rooms = new Set();
+    run_seed = seed;
+    for (let z=0;z<3;z++) for (let r=0;r<routes[z].length;r++) {
+        zone=z;room=r;branch=(r+seed)%2;
+        if (z===2&&r===9) continue;
+        const level=generated_room(),signature=JSON.stringify(level);
+        if(rooms.has(signature)||signature!==JSON.stringify(generated_room()))throw Error('repeated or nondeterministic room');
+        rooms.add(signature);
+        let previous=[0,285,143];
+        for(let tile of level.slice(0,3)){
+            if(tile[0]-previous[0]-previous[2]>=55||previous[1]-tile[1]>82) throw Error('invalid platform gap: '+signature);
+            previous=tile;
+        }
+    }
+    if(rooms.size!==29)throw Error('missing room');
+}
+zone=1;room=3;branch=0;run_seed=461;enter_room();foes=[];px=605;py=217;held={};pressed={};play();
+if(!wave_pending||branch!==1||room!==4)throw Error('upper gate');
+let geometry=JSON.stringify(tiles);
+resume_run();
+if(run_seed!==461||geometry!==JSON.stringify(tiles))throw Error('resume changed room');
+zone=1;room=3;enter_room();foes=[];px=605;py=285;play();
+if(wave_pending||branch!==0||room!==4)throw Error('lower gate');
+switch_to('menu');pointer_click(1,192,172);if(!tap('ok')||choice!==0)throw Error('mouse menu');
+console.log('CELL_GENERATION_OK (6 seeds, 29 distinct layouts per seed, both routes and restored seed)');

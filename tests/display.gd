@@ -20,10 +20,11 @@ func run():
     scene.save_path = "user://display-test.save"
     scene.saved = []
     var menu_hash = await check_frame()
-    var key = InputEventKey.new()
-    key.keycode = KEY_ENTER
-    key.pressed = true
-    Input.parse_input_event(key)
+    var click = InputEventMouseButton.new()
+    click.button_index = MOUSE_BUTTON_LEFT
+    click.position = Vector2(192,174)
+    click.pressed = true
+    Input.parse_input_event(click)
     await create_timer(0.25).timeout
     assert(scene.mode=="play")
     var world_hash = await check_frame()
