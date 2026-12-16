@@ -1,7 +1,7 @@
 name: CELL Windows x64
 on:
   push:
-    branches: [main, master, cell-demo]
+    branches: [main, master, cell-demo, ui-preview]
     tags: ['v*']
   workflow_dispatch:
 permissions:
@@ -50,6 +50,25 @@ jobs:
           grep -q CELL_INTERPOLATION_OK /tmp/display.log
           grep -q CELL_DISPLAY_OK /tmp/display.log
           if grep -E 'SCRIPT ERROR|ERROR:' /tmp/display.log; then exit 1; fi
+      - name: Verify UI and save screenshots
+        run: |
+          set -euo pipefail
+          mkdir -p screenshots
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a godot --audio-driver Dummy --script res://tests/ui.gd --quit-after 600 2>&1 | tee /tmp/ui.log
+          grep -q CELL_UI_OK /tmp/ui.log
+          if grep -E 'SCRIPT ERROR|ERROR:' /tmp/ui.log; then exit 1; fi
+          test "$(find screenshots -name '*.png' | wc -l)" -eq 14
+          zip -j CELL-Screenshots.zip screenshots/*.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CELL-Screenshots
+          path: |
+            CELL-Screenshots.zip
+            screenshots/CELL-UI.png
+      - name: Review image
+        run: |
+          convert screenshots/CELL-UI.png -resize 960x720 -colors 128 /tmp/review.png
+          base64 -w 2000 /tmp/review.png | sed 's/^/FRAME: /'
       - name: Export and package
         run: |
           set -euo pipefail
@@ -95,9 +114,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: CELL-Windows-x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: CELL-Screenshots
       - run: |
           tag="$GITHUB_REF_NAME"
-          if [[ "$GITHUB_REF_TYPE" == branch ]]; then tag="v0.2.$GITHUB_RUN_NUMBER"; fi
-          gh release create "$tag" CELL-Windows-x64.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CELL $tag" --notes "Windows x64 • Распакуйте архив и запустите CELL.exe."
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then tag="v0.3.$GITHUB_RUN_NUMBER"; fi
+          gh release create "$tag" CELL-Windows-x64.zip CELL-Screenshots.zip screenshots/CELL-UI.png --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CELL $tag" --notes "Windows x64 • Распакуйте архив и запустите CELL.exe."
         env:
           GH_TOKEN: ${{ github.token }}

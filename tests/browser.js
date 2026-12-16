@@ -5,6 +5,7 @@ function screen(){}function tone(){}function persist(){return true}function box(
 function new_seed(){return 0}
 function point(x,y){return [x,y]}
 function ribbon(){}
+const exp=Math.exp;function save_preferences(){}function layer(){}
 let zone = 0;
 let room = 0;
 let tick = 0;
@@ -84,6 +85,9 @@ function station_near(){
 return expedition && checkpoint_id<stations.length && abs(px-stations[checkpoint_id])<75 && py>=249 && !boss;
 }
 function set_sector(){
+if(mode!="play"){
+return;
+}
 if(zone==0 && furthest_x<500 && px>=500){
 tell("Второй прыжок открыт • Нажми пробел в воздухе");
 }
@@ -117,9 +121,7 @@ spawn(3,[arena_x+230,285,240]);
 tell("Ядро OMEGA • Рывок, выстрел и ближний бой");
 }
 if(zone<2 && px>=zone_length-32 && py>=230){
-zone += 1;
-checkpoint_id = 0;
-start_expedition();
+switch_to("complete");
 }
 }
 function start_expedition(){
@@ -268,13 +270,19 @@ switch_to("play");
 return;
 }
 if((choice==0 && pulse_rank>=2) || (choice==1 && sprint_rank>=2)){
+shop_note = "Достигнут максимальный ранг";
+shop_time = 1.8;
 tone(155,0.12);
 return;
 }
 if(cells<cost){
+shop_note = "Недостаточно молекул";
+shop_time = 1.8;
 tone(155,0.12);
 return;
 }
+shop_note = "Улучшение установлено";
+shop_time = 1.8;
 cells -= cost;
 if(choice==0){
 pulse_rank += 1;
@@ -419,16 +427,171 @@ branch = 0;
 enter_room();
 tone(740,0.34);
 }
+let ui_mode = "";
+let ui_age = 0.0;
+let ui_clock = 0.0;
+let ui_enter = 1.0;
+let ui_click = 0.0;
+let ui_hover = -1;
+let ui_focus = [0.0,0.0,0.0,0.0,0.0,0.0,0.0];
+let ui_hp = 7.0;
+let ui_atp = 100.0;
+let ui_cash = 0.0;
+let ui_ammo = 0.0;
+let ui_cash_flash = 0.0;
+let ui_ammo_flash = 0.0;
+let ui_hit = 0.0;
+let ui_previous_cash = 0;
+let ui_previous_ammo = 0;
+let ui_previous_hp = 7;
+let ui_notice_age = 0.0;
+let shop_note = "";
+let shop_time = 0.0;
+let ui_tint = "66ffe3";
+let ui_muted = "99bac8";
+let ui_light = "eafaff";
+let ui_deep = "06131f";
+let ui_line = "264555";
+let ui_actions = ["map","inventory","shop","book","esc"];
+let ui_shortcuts = ["M","I","B","Tab","Esc"];
+let ui_symbols = ["map","bag","plus","book","pause"];
+let ui_headings = ["Карта","Инвентарь","Узел","Атлас","Пауза"];
+let brand = [["011111","110000","110000","110000","110000","110000","011111"],["111111","110000","110000","111110","110000","110000","111111"],["110000","110000","110000","110000","110000","110000","111111"]];
+function ease_out(t){
+let left = 1.0-clamp(t,0.0,1.0);
+return 1.0-left*left*left;
+}
+function ui_tick(dt){
+let ammo = int(energy/(13-pulse_rank*2));
+if(mode!=ui_mode){
+ui_mode = mode;
+ui_age = 0.0;
+ui_hover = -1;
+ui_click = 0.0;
+for(let i of range(7)){
+ui_focus[i] = 0.0;
+}
+if(mode=="menu" || mode=="play"){
+ui_previous_hp = hp;
+}
+if(mode=="shop"){
+shop_time = 0.0;
+}
+}
+ui_age += dt;
+ui_clock += dt;
+ui_notice_age += dt;
+ui_enter = ease_out(ui_age/0.26);
+ui_click = max(0.0,ui_click-dt*6.0);
+shop_time = max(0.0,shop_time-dt);
+let weight = 1.0-exp(-16.0*dt);
+let focus_weight = 1.0-exp(-23.0*dt);
+if(detail==0){
+ui_enter = 1.0;
+weight = 1.0;
+focus_weight = 1.0;
+}
+for(let i of range(7)){
+let target = 0.0;
+if((mode=="play" && i==ui_hover) || (mode!="play" && choice==i)){
+target = 1.0;
+}
+ui_focus[i] += (target-ui_focus[i])*focus_weight;
+}
+ui_hp += (hp-ui_hp)*weight;
+ui_atp += (energy-ui_atp)*weight;
+ui_cash += (cells-ui_cash)*weight;
+ui_ammo += (ammo-ui_ammo)*weight;
+ui_cash_flash = max(0.0,ui_cash_flash-dt*3.0);
+ui_ammo_flash = max(0.0,ui_ammo_flash-dt*5.0);
+ui_hit = max(0.0,ui_hit-dt*4.0);
+if(ui_previous_cash!=cells){
+ui_cash_flash = 1.0;
+}
+if(ui_previous_ammo!=ammo){
+ui_ammo_flash = 1.0;
+}
+if(ui_previous_hp>hp){
+ui_hit = 1.0;
+}
+ui_previous_hp = hp;
+ui_previous_cash = cells;
+ui_previous_ammo = ammo;
+}
+function options(){
+if(mode=="menu"){
+if(saved.length>0){
+return ["Продолжить","Новая игра","Настройки","Атлас"];
+}
+return ["Новая игра","Настройки","Атлас"];
+}
+if(mode=="pause"){
+return ["Вернуться","Инвентарь","Карта","Настройки","Атлас","В главное меню"];
+}
+if(mode=="settings"){
+return ["Звук","Эффекты","Режим экрана","Назад"];
+}
+if(mode=="shop"){
+return ["Импульс","Подвижность","Вернуться"];
+}
+if(mode=="confirm"){
+return ["Отмена","Начать заново"];
+}
+if(mode=="dead"){
+return ["Возродиться"];
+}
+if(mode=="win"){
+return ["В главное меню"];
+}
+if(mode=="complete"){
+return ["Продолжить"];
+}
+if(mode=="atlas" || mode=="map" || mode=="inventory"){
+return ["Назад"];
+}
+return [];
+}
+function ui_rect(i){
+if(mode=="menu"){
+return [64,158+34*i,208,29];
+}
+if(mode=="pause"){
+return [203,98+32*i,234,27];
+}
+if(mode=="settings"){
+return [162,112+41*i,316,34];
+}
+if(mode=="confirm"){
+return [204,177+37*i,232,31];
+}
+if(mode=="shop" && i<2){
+return [91+233*i,111,225,129];
+}
+if(mode=="shop"){
+return [216,277,208,30];
+}
+if(mode=="win" || mode=="complete" || mode=="dead"){
+return [208,238,224,32];
+}
+return [216,280,208,30];
+}
+function inside(rect,x,y){
+return x>=rect[0] && x<rect[0]+rect[2] && y>=rect[1] && y<rect[1]+rect[3];
+}
 function pointer_move(x,y){
 mouse_x = x;
-let menu_x = 320;
-if(mode=="menu"){
-menu_x = 192;
+ui_hover = -1;
+if(mode=="play"){
+if(y>=6 && y<38 && x>=462 && x<632){
+ui_hover = int((x-462)/34);
+return true;
 }
-if(y>=160 && abs(x-menu_x)<=104){
-let row = int((y-160)/31);
-if(row<options().length && y-160-row*31<27){
-choice = row;
+return false;
+}
+for(let i of range(options().length)){
+if(inside(ui_rect(i),x,y)){
+choice = i;
+ui_hover = i;
 return true;
 }
 }
@@ -436,50 +599,182 @@ return false;
 }
 function pointer_click(button,x,y){
 let on_menu = pointer_move(x,y);
+if(button==1 && on_menu){
+ui_click = 1.0;
 if(mode=="play"){
-if(button==1){
-if(expedition && x>=530 && x<575 && y>=0 && y<=44){
-pressed["shop"] = true;
-}
-else if(x>=604 && y>=0 && y<=44){
-pressed["esc"] = true;
-}
-else if(((expedition && x>=576) || (!expedition && x>=552)) && x<604 && y>=0 && y<=44){
-pressed["book"] = true;
+pressed[ui_actions[ui_hover]] = true;
 }
 else{
-return "mouse_hit";
-}
-}
-else if(button==2){
-if(expedition){
-let has_target = false;
-for(let e of foes){
-if(e.k!=3 && e.hp==1 && abs(e.x-px)<61 && abs(e.y-py+12)<48){
-has_target = true;
-}
-}
-if(!has_target){
-return "shoot";
-}
-}
-return "eat";
-}
-else if(button==3 || button==4){
-return "dash";
-}
-else if(button==5){
-return "jump";
-}
-}
-else if(button==1 && (on_menu || mode=="dead" || mode=="win" || mode=="atlas")){
 pressed["ok"] = true;
 }
 return "";
 }
+if(mode=="play"){
+if(button==1){
+return "mouse_hit";
+}
+if(button==2){
+if(expedition){
+for(let e of foes){
+if(e.k!=3 && e.hp==1 && abs(e.x-px)<61 && abs(e.y-py+12)<48){
+return "eat";
+}
+}
+return "shoot";
+}
+return "eat";
+}
+if(button==3 || button==4){
+return "dash";
+}
+if(button==5){
+return "jump";
+}
+}
+return "";
+}
+function open_panel(panel){
+prior = mode;
+switch_to(panel);
+}
+function panel_input(){
+if(mode=="play"){
+if(tap("shop")){
+if(expedition){
+open_shop();
+}
+else{
+tell("Магазин доступен в экспедиции");
+}
+}
+else if(tap("esc")){
+switch_to("pause");
+}
+else if(tap("book")){
+open_panel("atlas");
+}
+else if(tap("inventory")){
+open_panel("inventory");
+}
+else if(tap("map")){
+open_panel("map");
+}
+else{
+play();
+}
+return;
+}
+if(mode=="dead"){
+death += 1;
+if(death>28 && tap("ok")){
+resume_run();
+}
+return;
+}
+if(mode=="complete"){
+if(tap("ok")){
+zone += 1;
+checkpoint_id = 0;
+start_expedition();
+}
+return;
+}
+if(mode=="win"){
+if(tap("ok")){
+switch_to("menu");
+}
+return;
+}
+if(mode=="atlas" || mode=="inventory" || mode=="map"){
+if(tap("ok") || tap("esc") || (mode=="atlas" && tap("book")) || tap(mode)){
+switch_to(prior);
+}
+return;
+}
+if(tap("esc")){
+if(mode=="pause" || mode=="shop"){
+switch_to("play");
+}
+else if(mode=="settings"){
+switch_to(prior);
+}
+else{
+switch_to("menu");
+}
+return;
+}
+let items = options();
+if(tap("up") || (mode=="shop" && tap("left"))){
+choice = (choice+items.length-1)%items.length;
+}
+if(tap("down") || (mode=="shop" && tap("right"))){
+choice = (choice+1)%items.length;
+}
+let adjust = mode=="settings" && choice<3 && (tap("left") || tap("right"));
+if(!tap("ok") && !adjust){
+return;
+}
+ui_click = 1.0;
+let item = items[choice];
+if(mode=="shop"){
+buy_upgrade();
+return;
+}
+if(mode=="settings"){
+if(choice==0){
+volume = (volume+1+4*int(tap("left")))%6;
+}
+else if(choice==1){
+detail = 1-detail;
+}
+else if(choice==2){
+screen();
+}
+else{
+switch_to(prior);
+}
+save_preferences();
+}
+else if(item=="Новая игра" && saved.length>0){
+switch_to("confirm");
+}
+else if(item=="Новая игра" || item=="Начать заново"){
+let seed = new_seed();
+if(seed==0){
+saved = [0,0,0,0,0,0,0];
+}
+else{
+saved = [0,0,0,0,0,seed,0,1,0,0,0];
+}
+resume_run();
+}
+else if(item=="Продолжить"){
+resume_run();
+}
+else if(item=="Вернуться"){
+switch_to("play");
+}
+else if(item=="Атлас"){
+open_panel("atlas");
+}
+else if(item=="Карта"){
+open_panel("map");
+}
+else if(item=="Инвентарь"){
+open_panel("inventory");
+}
+else if(item=="Настройки"){
+open_panel("settings");
+}
+else{
+switch_to("menu");
+}
+tone(660,0.12);
+}
 function tell(s){
 message = s;
 duration = 215;
+ui_notice_age = 0.0;
 }
 function cloud(x,y,c,n){
 for(let i of range(min(n,max(0,160-sparks.length)))){
@@ -965,35 +1260,6 @@ exit_room(0);
 }
 }
 }
-function options(){
-if(mode == "menu"){
-if(saved.length>0){
-return ["Продолжить","Новая игра","Настройки","Атлас"];
-}
-return ["Новая игра","Настройки","Атлас"];
-}
-if(mode == "pause"){
-return ["Вернуться","Настройки","Атлас","В главное меню"];
-}
-if(mode == "settings"){
-return ["Звук   "+str(volume)+" / 5","Эффекты   "+["низкие","высокие"][detail],"Сменить режим экрана","Назад"];
-}
-if(mode == "shop"){
-let pulse_label = "Импульс   "+str(pulse_rank)+"/2   •   "+str(8+pulse_rank*6)+" ◆";
-let move_label = "Подвижность   "+str(sprint_rank)+"/2   •   "+str(10+sprint_rank*6)+" ◆";
-if(pulse_rank==2){
-pulse_label = "Импульс   •   Макс.";
-}
-if(sprint_rank==2){
-move_label = "Подвижность   •   Макс.";
-}
-return [pulse_label,move_label,"Вернуться"];
-}
-if(mode == "confirm"){
-return ["Отмена","Начать заново"];
-}
-return [];
-}
 function switch_to(s){
 mode = s;
 choice = 0;
@@ -1002,6 +1268,7 @@ function update_game(){
 tick += 1;
 if(tap("full")){
 screen();
+save_preferences();
 }
 if(tick%18 == 1 && mode != "pause"){
 let beat = int((tick-1)/18)%32;
@@ -1025,111 +1292,7 @@ sparks.splice(i,1);
 }
 }
 }
-if(mode=="play"){
-if(tap("shop")){
-open_shop();
-}
-else if(tap("esc")){
-switch_to("pause");
-}
-else if(tap("book")){
-prior = "play";
-switch_to("atlas");
-}
-else{
-play();
-}
-return;
-}
-if(mode=="dead"){
-death += 1;
-if(death>28 && tap("ok")){
-resume_run();
-}
-return;
-}
-if(mode=="win"){
-if(tap("ok")){
-switch_to("menu");
-}
-return;
-}
-if(mode=="atlas"){
-if(tap("esc") || tap("book") || tap("ok")){
-switch_to(prior);
-}
-return;
-}
-if(tap("esc")){
-if(mode=="pause" || mode=="shop"){
-switch_to("play");
-}
-else if(mode=="settings"){
-switch_to(prior);
-}
-else{
-switch_to("menu");
-}
-return;
-}
-let items = options();
-if(tap("up")){
-choice = (choice+items.length-1)%items.length;
-}
-if(tap("down")){
-choice = (choice+1)%items.length;
-}
-if(tap("ok")){
-let item = items[choice];
-tone(660,0.12);
-if(mode=="shop"){
-buy_upgrade();
-}
-else if(mode=="settings"){
-if(choice==0){
-volume = (volume+1)%6;
-}
-else if(choice==1){
-detail = 1-detail;
-}
-else if(choice==2){
-screen();
-}
-else{
-switch_to(prior);
-}
-}
-else if(item=="Новая игра" && saved.length>0){
-switch_to("confirm");
-}
-else if(item=="Новая игра" || item=="Начать заново"){
-let seed = new_seed();
-if(seed==0){
-saved = [0,0,0,0,0,0,0];
-}
-else{
-saved = [0,0,0,0,0,seed,0,1,0,0,0];
-}
-resume_run();
-}
-else if(item=="Продолжить"){
-resume_run();
-}
-else if(item=="Вернуться"){
-switch_to("play");
-}
-else if(item=="Атлас"){
-prior = mode;
-switch_to("atlas");
-}
-else if(item=="Настройки"){
-prior = mode;
-switch_to("settings");
-}
-else{
-switch_to("menu");
-}
-}
+panel_input();
 }
 let crawler = [" a  a   a  a "," ba acaca ab ","  abbbbbcba  "," abdddddddca ","abddbdbdbddca"," accddddccca ","  aacccccaa  "," aa a   a aa "];
 let wing = ["a    a a    a","ab  abbba  ba","acbabbbbabcca"," accbdddcbca ","  acbdbdccca ","   acdddcca  ","   aacccaa   ","  a  aca  a  "];
@@ -1205,6 +1368,9 @@ blend = 1.0;
 draw_x = prev_x+(px-prev_x)*blend;
 draw_y = prev_y+(py-prev_y)*blend;
 clock_fx = tick+fraction;
+if(detail==0 && mode!="play"){
+clock_fx = 75.0;
+}
 camera_x = 0.0;
 if(expedition && mode!="menu"){
 camera_x = clamp(draw_x-280.0,0.0,zone_length-640.0);
@@ -1216,6 +1382,9 @@ box(x,y-r,1,r*2+1,c);
 box(x-1,y-1,3,3,c);
 }
 function halo(x,y,r,c){
+if(detail==0){
+return;
+}
 if(detail>0){
 for(let i of range(1,5)){
 disc(x,y,r*i/4.0,c+"10");
@@ -1475,9 +1644,6 @@ disc(iris_x,iris_y,10,gold);
 disc(iris_x,iris_y,7,"260e2d");
 box(iris_x-2,iris_y-8,4,16,"260e2d");
 disc(iris_x-5,iris_y-5,3,milk);
-box(draw_offset+195,55,252,4,"441931");
-box(draw_offset+195,55,max(0,e.hp)*10.5,4,red);
-label_at(draw_offset+320,51,"OMEGA   /   ФАЗА "+str(phase),milk,10);
 }
 else{
 for(let side of range(-1,2,2)){
@@ -1595,68 +1761,6 @@ box(p[0],p[1]-2,4,4,milk);
 }
 }
 }
-function hud_expedition(){
-box(0,0,640,45,ink+"f5");
-box(0,44,640,1,"2b4a63");
-for(let k of range(7)){
-let x = 14+k*16;
-let c = "263348";
-if(hp>k){
-c = "ff5b83";
-}
-box(x,10,12,8,c);
-box(x+1,9,10,1,c);
-box(x+2,18,8,2,c);
-box(x+2,11,7,1,milk+"69");
-}
-box(14,28,124,5,"293853");
-box(14,28,energy*1.24,5,aqua);
-label_at(153,34,"ATP",aqua,9);
-label_at(321,16,level_names[zone]+"   /   "+sector_names[zone][sector],milk,12);
-box(204,24,234,3,"294056");
-box(204,24,234*px/zone_length,3,aqua);
-for(let x of stations){
-let marker = 204+234*x/zone_length;
-box(marker,22,2,7,milk);
-}
-if(chain>1 && combo_time>0){
-label_at(321,41,"СЕРИЯ ×"+str(chain),gold,10);
-}
-label_at(495,24,"◆ "+str(cells),gold,13);
-let shop_color = "273149";
-if(station_near()){
-shop_color = "167083";
-}
-box(530,7,44,27,shop_color);
-label_at(552,24,"УЗЕЛ",milk,10);
-box(577,7,24,27,"164052");
-label_at(589,24,"T",aqua,13);
-box(605,7,27,27,"164052");
-label_at(618,24,"Ⅱ",aqua,14);
-if(duration>0){
-box(41,310,558,28,ink+"f1");
-box(41,310,3,28,aqua);
-label_at(320,329,message,milk,12);
-}
-}
-function draw_shop(){
-box(178,72,284,256,"101d32");
-box(178,72,284,2,aqua);
-label_at(320,108,"УЗЕЛ ВОССТАНОВЛЕНИЯ",milk,19);
-label_at(320,139,"ДОСТУПНО    ◆ "+str(cells),gold,13);
-let rows = options();
-for(let i of range(rows.length)){
-let c = "273149";
-if(choice==i){
-c = "166178";
-}
-box(216,160+i*31,208,27,c);
-label_at(320,178+i*31,rows[i],milk,12);
-}
-label_at(320,272,"Импульс снижает расход ATP. II ранг даёт +1 урон.",aqua,10);
-label_at(320,291,"Подвижность ускоряет бег и перезарядку рывка.",aqua,10);
-label_at(320,313,"Мышь или Enter   •   Esc закрыть",milk,10);
-}
 function world(){
 draw_offset = camera_x;
 for(let t of tiles){
@@ -1749,112 +1853,523 @@ for(let p of sparks){
 box(p[0]-p[2]*(1-blend),p[1]-p[3]*(1-blend),2,2,p[5]);
 }
 draw_offset = 0.0;
+}
+function plate(x,y,w,h,fill,edge){
+box(x+4,y,w-8,h,edge);
+box(x+2,y+2,w-4,h-4,edge);
+box(x,y+4,w,h-8,edge);
+box(x+4,y+1,w-8,h-2,fill);
+box(x+1,y+4,w-2,h-8,fill);
+}
+function mark(x,y,s,c){
+for(let i of range(-s,s+1)){
+let span = s-abs(i);
+box(x-span,y+i,2*span+1,1,c);
+}
+}
+function glyph(name,x,y,c){
+if(name=="plus"){
+box(x-6,y-1,13,3,c);
+box(x-1,y-6,3,13,c);
+}
+else if(name=="pause"){
+box(x-4,y-5,3,11,c);
+box(x+2,y-5,3,11,c);
+}
+else if(name=="book"){
+for(let d of [-1,1]){
+box(x+d*4-3,y-5,7,10,c);
+box(x+d*4-2,y-4,5,8,ui_deep);
+box(x+d*4-1,y-2,3,1,c);
+}
+box(x-1,y+4,3,2,c);
+}
+else if(name=="bag"){
+box(x-6,y-3,13,9,c);
+box(x-5,y-2,11,7,ui_deep);
+box(x-3,y-6,7,3,c);
+box(x-2,y-5,5,2,ui_deep);
+box(x-5,y,11,1,c);
+box(x-1,y,3,3,c);
+}
+else if(name=="map"){
+for(let i of range(3)){
+let top = y-5+(i%2)*2;
+box(x-7+i*5,top,4,10,c);
+box(x-6+i*5,top+1,2,8,ui_deep);
+}
+}
+else if(name=="bolt"){
+for(let i of range(6)){
+box(x+1-i,y-6+i,3+i,1,c);
+box(x-3,y+1+i,8-i,1,c);
+}
+}
+else if(name=="arrow"){
+for(let i of range(6)){
+box(x-3+i,y-5+i,3,2,c);
+box(x-3+i,y+5-i,3,2,c);
+}
+}
+else{
+mark(x,y,6,c);
+mark(x,y,3,ui_deep);
+box(x,y-2,2,3,c);
+}
+}
+function ecg(x,y,c){
+ribbon([point(x,y),point(x+11,y),point(x+15,y-4),point(x+19,y+6),point(x+24,y-10),point(x+29,y+2),point(x+33,y),point(x+50,y)],1.5,c);
+}
+function stage_frame(x,y,w,h,title,symbol){
+plate(x+2,y+5,w,h,"020a17","071221");
+plate(x,y,w,h,"091927","31515f");
+box(x+16,y,58,2,ui_tint);
+box(x+17,y+47,w-34,1,ui_line);
+glyph(symbol,x+27,y+25,ui_tint);
+label_at(320,y+31,title,ui_light,18);
+ecg(x+w-70,y+25,"347379");
+}
+function button(i,title){
+let rect = ui_rect(i);
+let focus = ui_focus[i];
+let push = 0.0;
+if(choice==i){
+push = ui_click;
+}
+let delta = int(3*focus-4*push);
+let x = rect[0]-delta;
+let y = rect[1]+int(2*push);
+let w = rect[2]+2*delta;
+let h = rect[3];
+let edge = "243f50";
+let fill = "102436";
+let c = "b9d1da";
+if(i==choice){
+edge = ui_tint;
+fill = "124350";
+c = ui_light;
+if(detail>0){
+box(x-2,y+2,w+4,h-4,"56ffe423");
+}
+}
+if(push>0.25){
+fill = "246c73";
+}
+plate(x,y,w,h,fill,edge);
+if(choice==i){
+box(x+3,y+5,2,h-10,ui_tint);
+glyph("arrow",x+17,y+h*0.5,ui_tint);
+}
+if(mode=="settings" && i<3){
+label_at(x+91,y+h*0.5+5,title,c,14);
+if(i==0){
+for(let j of range(5)){
+let bar = "385569";
+if(j<volume){
+bar = ui_tint;
+}
+box(x+212+j*12,y+20-j*2,8,5+j*2,bar);
+}
+label_at(x+290,y+22,str(volume),ui_light,12);
+}
+else if(i==1){
+label_at(x+239,y+22,["Минимум","Полные"][detail],ui_tint,13);
+}
+else{
+label_at(x+239,y+22,["Оконный","Полный экран"][int(fullscreen)],ui_tint,13);
+}
+}
+else{
+label_at(x+w*0.5,y+h*0.5+5,title,c,14);
+}
+}
+function button_list(){
+let items = options();
+for(let i of range(items.length)){
+button(i,items[i]);
+}
+}
+function title_scene(){
+box(0,0,640,360,"03121dda");
+for(let j of range(4)){
+let count = 28+j*10;
+let radius = 72+j*25;
+for(let i of range(count)){
+if((i+j*3)%17<3){
+continue;
+}
+let a = i*6.283185/count+ui_clock*(0.14-0.065*j)*detail;
+let x = 456+cos(a)*radius;
+let y = 172+sin(a)*radius;
+let c = "21505b";
+if(i%7==0){
+c = "5bbdaf";
+if(j==3){
+mark(x,y,3,c);
+}
+}
+box(x,y,2,2,c);
+}
+}
+halo(456,175,148,"20ebcc");
+avatar(456,235+sin(ui_clock*2.3)*5*detail,8);
+for(let i of range(4)){
+let x = 456+(i%2*2-1)*86;
+let y = 170+(int(i/2)*2-1)*84;
+box(x-6,y,13,1,ui_tint);
+box(x,y-6,1,13,ui_tint);
+}
+box(54,48,1,80,"326577");
+ecg(66,48,ui_tint);
+label_at(204,52,"THE LAST DEFENSE",ui_tint,12);
+for(let k of range(4)){
+let rows = brand[min(k,2)];
+for(let j of range(7)){
+for(let i of range(6)){
+if(rows[j][i]=="1"){
+let x = 65+k*54+i*7;
+let y = 68+j*8;
+box(x,y+3,7,8,"1d656e");
+box(x,y,7,8,ui_light);
+}
+}
+}
+}
+box(65,132,205,1,"357081");
+button_list();
+label_at(456,309,"C E L L   /   0 1",ui_tint,11);
+label_at(168,327,"↑  ↓    Выбор     •     Enter    Принять",ui_muted,10);
+}
+function map_drawing(x,y,w,h,compact){
+let extent = 640.0;
 if(expedition){
-hud_expedition();
-return;
+extent = zone_length*1.0;
 }
-box(0,0,640,31,ink+"dd");
+let sx = w/extent;
+let sy = h/255.0;
+for(let t of tiles){
+let c = "577487";
+if(t[0]<px){
+c = "75cdc7";
+}
+box(x+t[0]*sx,y+(t[1]-65)*sy,max(2,t[2]*sx),2,c);
+}
+if(expedition){
+for(let i of range(stations.length)){
+let c = "517287";
+if(i<=checkpoint_id){
+c = ui_tint;
+}
+let sx_pos = x+stations[i]*sx;
+box(sx_pos,y+202*sy,2,18*sy,c);
+if(!compact){
+glyph("plus",sx_pos,y+198*sy,c);
+}
+}
+for(let barrier of locks){
+if(barrier[3]==1){
+box(x+barrier[0]*sx,y+7,2,h*0.82,red);
+if(!compact){
+mark(x+barrier[1]*sx,y+(barrier[2]-65)*sy,4,gold);
+}
+}
+}
+if(!compact){
+for(let cache of caches){
+if(cache[2]>0){
+mark(x+cache[0]*sx,y+(cache[1]-65)*sy,4,gold);
+}
+}
+}
+}
+let mx = x+px*sx;
+let my = y+clamp((py-78)*sy,0,h);
+if(!compact){
+halo(mx,my,17,ui_tint);
+mark(mx,my,6,ui_tint);
+}
+disc(mx,my,3,ui_light);
+}
+function location_text(){
+if(expedition){
+return sector_names[zone][sector];
+}
+return level_names[zone]+"   "+str(room+1)+" / "+str(routes[zone].length);
+}
+function hud(){
+plate(7,6,159,47,"081925","254553");
+glyph("plus",20,19,red);
 for(let i of range(7)){
-let c = "45314c";
-if(hp>i){
-c = red;
+let x = 33+18*i;
+box(x,15,15,8,"462133");
+if(i<ui_hp){
+box(x,15,15*clamp(ui_hp-i,0.0,1.0),8,"f9b9ae");
 }
-let x = 17+13*i;
-box(x-4,7,9,5,c);
-box(x-3,6,3,1,c);
-box(x+1,6,3,1,c);
-box(x-3,12,7,1,c);
-box(x-2,13,5,1,c);
-box(x-1,14,3,1,c);
-box(x-3,7,2,2,"ffffff99");
+if(i<hp){
+box(x,15,15*clamp(ui_hp-i,0.0,1.0),8,red);
+box(x,15,14,1,"ffadad");
 }
-box(12,20,100,4,"2d3852");
-box(12,20,energy,4,aqua);
+}
+glyph("bolt",20,37,ui_tint);
+box(33,32,122,6,"17374a");
+box(33,32,clamp(ui_atp,0.0,100.0)*1.22,6,ui_tint);
 for(let i of range(1,4)){
-box(12+25*i,20,1,4,ink);
+box(33+i*30,32,1,6,ui_deep);
 }
-label_at(133,26,"ATP",aqua,9);
-label_at(320,20,str(zone+1)+"   /   "+level_names[zone]+"     "+str(room+1)+" · "+str(routes[zone].length),milk,13);
-label_at(518,20,"◆ "+str(cells),gold,12);
-box(552,3,49,24,"164052");
-box(604,3,33,24,"164052");
-label_at(576,20,"АТЛАС",aqua,10);
-label_at(620,20,"Ⅱ",aqua,15);
+if(expedition){
+label_at(49,49,"ATP",ui_muted,9);
+for(let i of range(11)){
+let c = "355060";
+if(i<ui_ammo){
+c = "91dbfe";
+}
+box(69+6*i,42,4,6,c);
+}
+label_at(147,50,str(int(energy/(13-2*pulse_rank))),ui_light,10+int(2*ui_ammo_flash*detail));
+}
+else{
+label_at(91,49,"ATP   "+str(int(energy)),ui_tint,9);
+}
+if(ui_hit>0.0 && detail>0){
+box(12,6,149,2,red);
+}
+plate(174,6,193,39,"081925","254553");
+label_at(270,21,location_text(),ui_light,11);
+map_drawing(185,23,170,18,true);
+plate(375,6,80,31,"081925","254553");
+glyph("coin",392,21,gold);
+label_at(424,26,str(int(ui_cash+0.5)),gold,14+int(ui_cash_flash*3*detail));
+for(let i of range(5)){
+let x = 462+34*i;
+let color = ui_muted;
+let fill = "0b2031";
+if(ui_hover==i || (i==2 && station_near())){
+fill = "15525c";
+color = ui_tint;
+}
+plate(x,6,31,31,fill,"2c5660");
+glyph(ui_symbols[i],x+15,21,color);
+}
+if(ui_hover>=0 && ui_hover<5){
+plate(467,41,164,22,"081925","366678");
+label_at(549,56,ui_headings[ui_hover]+"  ["+ui_shortcuts[ui_hover]+"]",ui_light,11);
+}
+if(boss && foes.length>0){
+for(let e of foes){
+if(e.k==3){
+plate(193,51,254,26,"1b1326","772d47");
+label_at(320,64,"OMEGA    /    ФАЗА "+str(phase),milk,10);
+box(200,68,240,4,"43162c");
+box(200,68,max(0,e.hp)*10,4,red);
+}
+}
+}
 if(chain>1 && combo_time>0){
-label_at(83,47,"СЕРИЯ ×"+str(chain),gold,12);
+label_at(78,69,"СЕРИЯ  ×"+str(chain),gold,11);
 }
 if(duration>0){
-box(37,311,566,30,ink+"ed");
-label_at(320,331,message,milk,12);
+let t = min(ease_out(ui_notice_age/0.24),ease_out(duration/16.0));
+if(detail==0){
+t = 1.0;
 }
+layer(0.98+0.02*t,(1-t)*14,t);
+plate(42,312,556,31,"0a1c2a","377275");
+mark(58,327,3,ui_tint);
+label_at(320,332,message,ui_light,11);
+box(54,341,532*duration/215.0,1,ui_tint);
+layer(1.0,0.0,1.0);
+}
+}
+function shop_screen(){
+stage_frame(66,36,508,292,"Узел улучшений","plus");
+label_at(320,102,"В наличии   ◆ "+str(cells),gold,12);
+let names = ["Импульс","Подвижность"];
+let first = ["Меньше расход ATP","Быстрее бег"];
+let second = ["На II ранге +1 к урону","Чаще доступен рывок"];
+for(let i of range(2)){
+let rank = [pulse_rank,sprint_rank][i];
+let cost = 8+2*i+6*rank;
+let rect = ui_rect(i);
+let x = rect[0];
+let y = rect[1]-int(3*ui_focus[i]);
+let edge = ui_line;
+let fill = "0c2334";
+if(choice==i){
+edge = ui_tint;
+fill = "103947";
+y += int(3*ui_click);
+}
+plate(x,y,225,129,fill,edge);
+glyph(["bolt","arrow"][i],x+22,y+23,ui_tint);
+label_at(x+112,y+28,names[i],ui_light,16);
+for(let j of range(2)){
+let c = "415d6b";
+if(j<rank){
+c = ui_tint;
+}
+box(x+76+j*39,y+40,35,3,c);
+}
+label_at(x+112,y+64,first[i],ui_light,12);
+label_at(x+112,y+81,second[i],ui_muted,11);
+let price = "Купить   ◆ "+str(cost);
+let price_color = gold;
+if(rank==2){
+price = "Максимальный ранг";
+price_color = ui_tint;
+}
+else if(cells<cost){
+price = "Не хватает   ◆ "+str(cost-cells);
+price_color = "ffa995";
+}
+label_at(x+112,y+111,price,price_color,13);
+}
+if(shop_time>0.0){
+label_at(320,262,shop_note,ui_tint,12);
+}
+else{
+label_at(320,262,"Выбери улучшение мышью или стрелками",ui_muted,11);
+}
+button(2,"Вернуться");
+}
+function map_screen(){
+stage_frame(42,34,556,296,"Карта зоны","map");
+label_at(320,101,level_names[zone]+"   /   "+location_text(),ui_light,13);
+plate(63,112,514,123,"061420","214457");
+for(let j of range(1,10)){
+box(70+j*50,115,1,115,"102535");
+}
+for(let j of range(1,5)){
+box(65,114+j*23,508,1,"102535");
+}
+map_drawing(74,120,490,104,false);
+mark(105,254,4,milk);
+label_at(134,258,"Вы",milk,11);
+glyph("plus",199,254,ui_tint);
+label_at(235,258,"Узел",ui_muted,11);
+mark(303,254,4,gold);
+label_at(365,258,"Тайник / реле",ui_muted,11);
+box(472,248,3,12,red);
+label_at(510,258,"Барьер",ui_muted,11);
+button(0,"Назад");
+}
+function inventory_screen(){
+stage_frame(69,35,502,293,"Инвентарь","bag");
+glyph("coin",137,103,gold);
+label_at(202,108,"Молекулы   "+str(cells),gold,13);
+label_at(426,108,"Заряд   "+str(int(energy))+" / 100",ui_tint,13);
+let double_jump = zone>0 || room>=5 || (expedition && furthest_x>=500);
+let dash_ready = zone>1 || (zone==1 && room>=5) || (expedition && (zone>0 || furthest_x>=1500));
+let ranks = ["Ранг "+str(pulse_rank)+" / 2","Ранг "+str(sprint_rank)+" / 2",["Закрыт","Открыт"][int(double_jump)],["Закрыт","Открыт"][int(dash_ready)]];
+if(!expedition){
+ranks[0] = "В экспедиции";
+ranks[1] = "В экспедиции";
+}
+let names = ["Импульс","Подвижность","Двойной прыжок","Рывок"];
+let controls = ["Q","A / D","Пробел","Shift"];
+for(let i of range(4)){
+let y = 124+i*36;
+plate(91,y,458,31,"102638","204657");
+glyph(["bolt","arrow","plus","arrow"][i],111,y+15,ui_tint);
+label_at(215,y+20,names[i],ui_light,13);
+label_at(355,y+20,ranks[i],ui_tint,12);
+label_at(487,y+20,controls[i],ui_muted,12);
+}
+button(0,"Назад");
+}
+function summary_screen(){
+let title = "Зона пройдена";
+let line = level_names[zone];
+let accent = ui_tint;
+if(mode=="dead"){
+title = "Мембрана разрушена";
+accent = red;
+line = "Возвращение к последней контрольной точке";
+}
+else if(mode=="win"){
+title = "Очаг подавлен";
+line = "Сердечный ритм стабилен. CELL-01 уходит в дозор.";
+}
+else if(zone<2){
+line = level_names[zone]+"   →   "+level_names[zone+1];
+}
+plate(94,59,452,242,"091925","34505e");
+box(126,59,388,2,accent);
+halo(320,94,30,accent);
+ecg(295,94,accent);
+label_at(320,137,title,accent,24);
+label_at(320,162,line,ui_light,13);
+let seconds = int(stamp/60);
+let values = [str(cells),str(lost),str(int(seconds/60))+" мин "+str(seconds%60)+" с"];
+for(let i of range(3)){
+let x = 181+i*139;
+label_at(x,193,["МОЛЕКУЛЫ","ПОТЕРИ","ВРЕМЯ"][i],ui_muted,10);
+label_at(x,215,values[i],ui_light,15);
+}
+button_list();
 }
 function render_game(){
 draw_offset = 0.0;
 backdrop();
-if(mode=="play" || mode=="pause" || mode=="dead" || mode=="win" || mode=="shop"){
+if(mode=="play" || mode=="pause" || mode=="dead" || mode=="win" || mode=="complete" || mode=="shop" || mode=="map" || mode=="inventory"){
 world();
-if(mode=="play" || (mode=="dead" && death<27)){
-return;
-}
-}
-box(0,0,640,360,ink+"a4");
-if(mode=="shop"){
-draw_shop();
-return;
-}
-if(mode=="atlas"){
-label_at(320,57,"АТЛАС   /   CELL-01",aqua,22);
-for(let i of range(atlas.length)){
-label_at(320,95+i*29,atlas[i],milk,13);
-}
-label_at(320,319,"TAB   •   Закрыть",gold,12);
-return;
-}
-if(mode=="dead" || mode=="win"){
-if(mode=="win"){
-label_at(320,103,"ОЧАГ ПОДАВЛЕН",aqua,32);
-label_at(320,146,"Сердечный ритм стабилен. CELL-01 уходит в дозор.",milk,15);
-label_at(320,188,"Молекулы   "+str(cells)+"      Потери   "+str(lost)+"      Время   "+str(int(stamp/60))+" с",gold,13);
-label_at(320,254,"КОНЕЦ ДЕМОВЕРСИИ    /    ENTER",milk,13);
-}
-else{
-label_at(320,138,"МЕМБРАНА РАЗРУШЕНА",red,27);
-label_at(320,205,"ENTER   •   Возродиться у контрольной точки",milk,15);
+if(mode=="play"){
+hud();
+if(ui_enter<1.0){
+layer(1.0,0.0,(1-ui_enter)*0.65);
+box(0,0,640,360,"04101c");
+layer(1.0,0.0,1.0);
 }
 return;
 }
-let x = 320;
+if(mode=="dead" && death<27){
+return;
+}
+}
+box(0,0,640,360,"040d1bb8");
+let t = ui_enter;
+if(mode=="dead" && detail>0){
+t = ease_out((death-26+blend)/14.0);
+}
+layer(0.965+0.035*t,14*(1-t),t);
 if(mode=="menu"){
-x = 192;
-halo(460,171,139,aqua);
-avatar(460,236+sin(clock_fx*0.045)*6,8);
-for(let i of range(40)){
-let a = i*0.157+clock_fx*0.003;
-box(460+cos(a)*89,171+sin(a)*89,3,3,aqua+"70");
-}
-label_at(x,100,"C E L L",milk,54);
-label_at(x,129,"T H E    L A S T    D E F E N S E",aqua,12);
+title_scene();
 }
 else if(mode=="pause"){
-label_at(x,110,"ПАУЗА",milk,26);
+stage_frame(175,36,290,278,"Пауза","pause");
+button_list();
+}
+else if(mode=="settings"){
+stage_frame(137,40,366,278,"Настройки","bolt");
+button_list();
+label_at(320,294,"←  →   Изменить      •      F11   Экран",ui_muted,11);
 }
 else if(mode=="confirm"){
-label_at(x,110,"Заменить сохранение?",milk,22);
+stage_frame(133,86,374,193,"Новая игра","plus");
+label_at(320,157,"Заменить текущее сохранение?",ui_light,14);
+button_list();
+}
+else if(mode=="shop"){
+shop_screen();
+}
+else if(mode=="inventory"){
+inventory_screen();
+}
+else if(mode=="map"){
+map_screen();
+}
+else if(mode=="atlas"){
+stage_frame(55,30,530,303,"Атлас клетки","book");
+for(let i of range(atlas.length)){
+let y = 95+25*i;
+mark(78,y+3,2,ui_tint);
+label_at(323,y+7,atlas[i],ui_light,12);
+}
+button_list();
 }
 else{
-label_at(x,110,"НАСТРОЙКИ",milk,24);
+summary_screen();
 }
-let items = options();
-for(let i of range(items.length)){
-let c = "a0b7cb";
-if(i == choice){
-c = aqua;
-box(x-104,160+i*31,208,27,"164052");
-box(x-104,160+i*31,3,27,aqua);
-}
-label_at(x,179+i*31,items[i],c,15);
-}
-label_at(320,332,"Мышь или ↑ ↓ / Enter    •    F11  Экран",milk,11);
+layer(1.0,0.0,1.0);
 }
 function checks(){let tests=[];function check(flag,name){if(!flag)throw Error(name);tests.push(name)}
 pressed={ok:1};update_game();check(mode==='play'&&saved.length===7,'start')
@@ -1917,6 +2432,7 @@ function expeditionRun(seed){
 saved=[0,0,0,0,0,seed,0,1,0,0,0];resume_run();
 let history=[], key='';
 for(let step=0;step<33000;step++){
+  if(mode==='complete'){pressed={ok:1};motion_step();continue}
   if(mode==='win')return [mode,step,lost,history,px,hp];
   if(mode==='dead'){pressed={ok:1};update_game();if(lost>12)break;continue}
   if(key!==zone+':'+sector){key=zone+':'+sector;history.push([key,step,hp]);}
