@@ -1,6 +1,6 @@
 extends Node2D
 
-var keys = {"left":[KEY_A,KEY_LEFT],"right":[KEY_D,KEY_RIGHT],"up":[KEY_W,KEY_UP],"down":[KEY_S,KEY_DOWN],"jump":[KEY_SPACE],"parry":[KEY_F],"hit":[KEY_J],"eat":[KEY_K],"dash":[KEY_SHIFT],"esc":[KEY_ESCAPE],"book":[KEY_TAB],"full":[KEY_F11],"ok":[KEY_ENTER,KEY_KP_ENTER],"map":[KEY_M],"inventory":[KEY_I],"shoot":[KEY_Q],"shop":[KEY_B]}
+var keys = {"left":[KEY_A,KEY_LEFT],"right":[KEY_D,KEY_RIGHT],"up":[KEY_W,KEY_UP],"down":[KEY_S,KEY_DOWN],"jump":[KEY_SPACE],"parry":[KEY_F],"hit":[KEY_J],"eat":[KEY_K],"dash":[KEY_SHIFT],"esc":[KEY_ESCAPE],"book":[KEY_TAB],"full":[KEY_F11],"ok":[KEY_ENTER,KEY_KP_ENTER],"map":[KEY_M],"inventory":[KEY_I],"shoot":[KEY_Q],"key_shoot":[KEY_Q],"shop":[KEY_B]}
 var pressed = {}
 var held = {}
 var bank = {}
@@ -138,7 +138,7 @@ func prepare_circle():
     circle_stamp = ImageTexture.create_from_image(img)
 
 func draw_sky(sky,mid,shift):
-    if not sky_cache.has(zone):
+    if not sky_cache.has(sky):
         var gradient = Gradient.new()
         var colors = PackedColorArray()
         var current = Color(sky)
@@ -159,8 +159,8 @@ func draw_sky(sky,mid,shift):
         tex.fill_from = Vector2(0.5,0.5)
         tex.fill_to = Vector2(1.0,0.5)
         tex.gradient = gradient
-        sky_cache[zone] = tex
-    draw_texture_rect(sky_cache[zone],Rect2(-55-shift,-325,840,840),false)
+        sky_cache[sky] = tex
+    draw_texture_rect(sky_cache[sky],Rect2(-55-shift,-325,840,840),false)
 
 func cached_tissue(t):
     var x = int(t[0])
@@ -203,6 +203,7 @@ func _ready():
     else:
         var prefs = ConfigFile.new()
         if prefs.load("user://display.cfg")==OK:
+            theme_id = clampi(int(prefs.get_value("display","theme",0)),0,5)
             volume = clampi(int(prefs.get_value("audio","volume",3)),0,5)
             detail = clampi(int(prefs.get_value("display","effects",1)),0,1)
             quality = clampi(int(prefs.get_value("perf","quality",2 if detail else 0)),0,3)
@@ -239,6 +240,7 @@ func save_preferences():
     prefs.set_value("perf","particles",particles_enabled)
     prefs.set_value("perf","post",post_enabled)
     prefs.set_value("perf","counter",fps_enabled)
+    prefs.set_value("display","theme",theme_id)
     prefs.set_value("perf","limit",frame_limit)
     prefs.set_value("perf","scale",resolution)
     prefs.save("user://display.cfg")
@@ -408,6 +410,11 @@ func _physics_process(_dt):
 
 func _process(dt):
     if not testing:
+        var cursor_mode = Input.MOUSE_MODE_VISIBLE
+        if mode=="play" and cursor_aim and expedition:
+            cursor_mode = Input.MOUSE_MODE_HIDDEN
+        if Input.mouse_mode!=cursor_mode:
+            Input.mouse_mode = cursor_mode
         monitor_frames(dt)
         ui_tick(dt)
         if ui_draw_needed(dt):
@@ -691,6 +698,12 @@ var branch = 0
 var chain = 0
 var combo_time = 0
 var wave_pending = false
+var mouse_y = 0.0
+var cursor_aim = false
+var slash_x = 1.0
+var slash_y = 0.0
+var dissolving = []
+var theme_id = 0
 var mouse_x = -1.0
 
 var expedition = false
@@ -793,6 +806,8 @@ func start_expedition():
     shots = []
     pulse_shots = []
     sparks = []
+    dissolving = []
+    cursor_aim = false
     trail = []
     gems = []
     tiles = []
@@ -908,20 +923,42 @@ func buy_upgrade():
     checkpoint()
     tone(920,0.18)
 
+func aim_vector(use_pointer):
+    if use_pointer and cursor_aim:
+        var dx = mouse_x+camera_x-px
+        var dy = mouse_y-py+13
+        if dx*dx+dy*dy>16:
+            var a = atan2(dy,dx)
+            return [cos(a),sin(a)]
+    var vertical = int(down("down"))-int(down("up"))
+    if vertical!=0:
+        if down("left") or down("right"):
+            return [face*0.707107,vertical*0.707107]
+        return [0.0,vertical*1.0]
+    return [face*1.0,0.0]
+
+func in_slash(dx,dy,reach,width,back):
+    var along = dx*slash_x+dy*slash_y
+    return along<reach and along> -back and abs(dy*slash_x-dx*slash_y)<width
+
 func launch_pulse():
     var cost = 13-pulse_rank*2
     if pulse_cd>0 or energy<cost:
         return
     energy -= cost
     pulse_cd = 19-pulse_rank*2
-    pulse_shots.append([px+face*13,py-15,face*10.0,41])
-    cloud(px+face*15,py-15,"9adbff",5)
+    var aim = aim_vector(not down("key_shoot") and not tap("key_shoot"))
+    var muzzle_x = px+aim[0]*13
+    var muzzle_y = py-13+aim[1]*13
+    pulse_shots.append([muzzle_x,muzzle_y,aim[0]*10.0,41,aim[1]*10.0])
+    cloud(muzzle_x,muzzle_y,"9adbff",5)
     tone(475,0.09)
 
 func update_pulses():
     for i in range(pulse_shots.size()-1,-1,-1):
         var pulse = pulse_shots[i]
         pulse[0] += pulse[2]
+        pulse[1] += pulse[4]
         pulse[3] -= 1
         for e in foes:
             if abs(e.x-pulse[0])>33:
@@ -961,7 +998,7 @@ func expedition_objects():
         if vent_phase(v)>=112 and abs(px-v[0])<19 and py>v[1]-89 and burst<=0:
             damage(false)
     for c in caches:
-        if c[2]==1 and abs(px-c[0])<32 and abs(py-12-c[1])<36 and swing>=11:
+        if c[2]==1 and in_slash(c[0]-px,c[1]-py+12,36,32,17) and swing>=11:
             c[2] = 0
             cells += 4
             energy = 100.0
@@ -975,7 +1012,7 @@ func expedition_objects():
         for e in foes:
             if e.guard==lock[0] and e.hp>0:
                 guards += 1
-        var relay_hit = swing>=11 and abs(px-lock[1])<42 and abs(py-13-lock[2])<33
+        var relay_hit = swing>=11 and in_slash(lock[1]-px,lock[2]-py+13,42,33,17)
         if guards==0 or relay_hit:
             lock[3] = 0
             cells += 3
@@ -1123,7 +1160,7 @@ func options():
     if mode=="pause":
         return ["Вернуться","Инвентарь","Карта","Настройки","Атлас","В главное меню"]
     if mode=="settings":
-        return ["Звук","Эффекты","Режим экрана","Графика","Назад"]
+        return ["Звук","Эффекты","Режим экрана","Графика","Фон","Назад"]
     if mode=="graphics":
         return graphics_labels
     if mode=="shop":
@@ -1148,7 +1185,7 @@ func ui_rect(i):
     if mode=="graphics":
         return [119,63+i*26,402,23]
     if mode=="settings":
-        return [162,98+37*i,316,32]
+        return [162,105+32*i,316,30]
     if mode=="confirm":
         return [204,177+37*i,232,31]
     if mode=="shop" and i<2:
@@ -1164,6 +1201,8 @@ func inside(rect,x,y):
 
 func pointer_move(x,y):
     mouse_x = x
+    mouse_y = y
+    cursor_aim = false
     ui_hover = -1
     if mode=="play":
         if x>=174 and x<367 and y>=6 and y<=45:
@@ -1172,6 +1211,7 @@ func pointer_move(x,y):
         if y>=6 and y<38 and x>=462 and x<632:
             ui_hover = int((x-462)/34)
             return true
+        cursor_aim = true
         return false
     for i in range(options().size()):
         if inside(ui_rect(i),x,y):
@@ -1268,7 +1308,7 @@ func panel_input():
             ui_idle = 0.0
             change_graphics(choice,-1 if tap("left") else 1)
         return
-    var adjust = mode=="settings" and choice<3 and (tap("left") or tap("right"))
+    var adjust = mode=="settings" and (choice<3 or choice==4) and (tap("left") or tap("right"))
     if not tap("ok") and not adjust:
         return
     ui_click = 1.0
@@ -1286,6 +1326,8 @@ func panel_input():
             screen()
         elif choice==3:
             switch_to("graphics")
+        elif choice==4:
+            theme_id = (theme_id+1+4*int(tap("left")))%6
         else:
             switch_to(prior)
         save_preferences()
@@ -1368,6 +1410,8 @@ func enter_room():
     foes = []
     shots = []
     sparks = []
+    dissolving = []
+    cursor_aim = false
     gems = []
     code = routes[zone][room]
     boss = code == 22
@@ -1480,9 +1524,12 @@ func counter():
 func combat():
     var eat = tap("eat")
     if (down("hit") or down("mouse_hit") or tap("mouse_hit")) and swing <= 0 and burst <= 0:
-        if (down("mouse_hit") or tap("mouse_hit")) and abs(mouse_x+camera_x-px)>4:
+        var aim = aim_vector(down("mouse_hit") or tap("mouse_hit"))
+        slash_x = aim[0]
+        slash_y = aim[1]
+        if abs(slash_x)>0.01:
             face = 1
-            if mouse_x+camera_x<px:
+            if slash_x<0:
                 face = -1
         swing = 21
         if expedition:
@@ -1558,7 +1605,7 @@ func combat():
             if not ground:
                 vy = -6.5
                 spring_lift = 9
-        elif swing >= 14-3*int(expedition) and e.flash <= 0 and abs(dx)<51+extra and dx*face > -17-extra and abs(dy)<35+extra:
+        elif swing >= 14-3*int(expedition) and e.flash <= 0 and in_slash(dx,dy,51+extra,35+extra,17+extra):
             e.hp -= 1
             if e.k==3 and (e.hp==16 or e.hp==8):
                 hp = min(7,hp+3)
@@ -1570,6 +1617,8 @@ func combat():
             cloud(e.x,e.y,"ff98a0",8)
             tone(332,0.08)
         if e.hp <= 0:
+            if e.k!=3:
+                dissolving.append([e.x,e.y,e.k,0,e.x-px])
             foes.remove_at(i)
             collect()
             if run_seed>0:
@@ -1612,13 +1661,8 @@ func combat():
                 reflect_dir = 1
                 if b[2]>0:
                     reflect_dir = -1
-            pulse_shots.append([b[0],b[1],reflect_dir*10.0,41])
+            pulse_shots.append([b[0],b[1],reflect_dir*10.0,41,0.0])
             shots.remove_at(i)
-        elif run_seed>0 and swing>=14-3*int(expedition) and abs(shot_dx)<54 and shot_dx*face>=0 and abs(b[1]-py+13)<30:
-            shots.remove_at(i)
-            energy = min(100.0,energy+5)
-            cloud(b[0],b[1],aqua,6)
-            tone(880,0.07)
         elif abs(b[0]-px)<11 and abs(b[1]-py+12)<14 and burst <= 0:
             damage(false)
             shots.remove_at(i)
@@ -1754,6 +1798,10 @@ func update_game():
         if beat%2 == 0 or boss:
             tone(root_note*[2,3,4,6,4,3,4.7568,3][beat%8],0.48)
     if mode=="play" or mode=="dead":
+        for i in range(dissolving.size()-1,-1,-1):
+            dissolving[i][3] += 1
+            if dissolving[i][3]>=28:
+                dissolving.remove_at(i)
         for i in range(sparks.size()-1,-1,-1):
             var p = sparks[i]
             p[0] += p[2]
@@ -1855,13 +1903,26 @@ func parallax_offset(scroll):
     return scroll*0.026
 
 func backdrop():
-    var sky = ["150f29","051729","190d24"][zone]
-    var tone_mid = ["68204b","095062","781936"][zone]
-    var lit = ["ff846f","5cffdc","ff435c"][zone]
-    var shadow = ["130f23","041429","130b1b"][zone]
+    var palette = zone
+    if theme_id>0:
+        palette = theme_id-1
+    var sky = ["150f29","051729","190d24","090d2e","041c1c"][palette]
+    var tone_mid = ["68204b","095062","781936","423985","226452"][palette]
+    var lit = ["ff846f","5cffdc","ff435c","ceadff","dcff85"][palette]
+    var shadow = ["130f23","041429","130b1b","0b1032","032120"][palette]
     var shift = parallax_offset(camera_x)
     var tm = clock_fx*0.012
     draw_sky(sky,tone_mid,shift)
+    if palette==3:
+        for i in range(24):
+            fleck((i*179+750-int(shift))%721-30,55+i*83%247,2,"b999ff80")
+    if palette==4:
+        for i in range(11):
+            var bx = i*67+25-int(shift)
+            var by = 100+i*71%190+sin(tm+i)*8
+            disc(bx,by,24,lit+"33")
+            disc(bx,by,22,shadow+"ca")
+            disc(bx-10,by-11,4,lit+"60")
     for j in range(8):
         var x = (113*j+room*51+808-int(shift))%800-72
         var y = (j*131+zone*17)%260+30
@@ -2017,8 +2078,8 @@ func avatar(x,y,s):
         for i in range(27):
             var a = arc-i*0.064
             var radius = 47-i*0.45
-            var ax = hx+face*cos(a)*radius
-            var ay = hy+sin(a)*radius*0.72
+            var ax = hx+(slash_x*cos(a)-slash_y*sin(a)*0.72)*radius
+            var ay = hy+(slash_y*cos(a)+slash_x*sin(a)*0.72)*radius
             disc(ax,ay,5-i*0.16,"51e9ee66")
             disc(ax,ay,3-i*0.09,milk)
             if i==0:
@@ -2171,9 +2232,63 @@ func draw_expedition_objects():
         if visible_x(p[0],22):
             var direction = p[2]/10.0
             halo(p[0],p[1],16,"74e9ff")
-            box(p[0]-6-direction*6,p[1]-1,13,3,"74e9ff88")
+            for n in range(1,5):
+                disc(p[0]-n*direction*3,p[1]-n*p[4]*0.3,3.0-n*0.45,"74e9ff88")
             box(p[0]-4,p[1]-2,9,5,aqua)
             box(p[0],p[1]-2,4,4,milk)
+
+func rupture(d):
+    var t = (d[3]+blend)/28.0
+    var x = d[0]+clamp(d[4],-15,15)*t
+    var y = d[1]-sin(t*3.14159)*8
+    var c = [red,"60bdff","cf7aff"][d[2]]
+    var radius = 11+sin(t*10)*3-t*12
+    if t<0.56:
+        disc(x,y,radius+2,"381539")
+        disc(x,y,radius,c)
+        disc(x,y,5*(1-t),milk)
+    for i in range(10):
+        var a = i*0.628319+t*(d[2]-1)
+        var r = 9+max(0.0,t-0.18)*(21+i%3*8)
+        var tx = x+cos(a)*r
+        var ty = y+sin(a)*r+t*t*12
+        disc(tx,ty,5*(1-t),c)
+        if t<0.52:
+            disc(tx,ty,2,milk)
+
+func targeting():
+    if not cursor_aim or mode!="play" or not expedition:
+        return
+    var tx = mouse_x+camera_x
+    var ty = mouse_y
+    var color = aqua
+    var radius = 11+max(0,pulse_cd)*0.28
+    for target in foes:
+        var size = 17
+        if target.k==3:
+            size = 33
+        if abs(target.x-tx)<size and abs(target.y-ty)<size:
+            color = gold
+            radius = 9
+            break
+    var ang = atan2(ty-draw_y+13,tx-draw_x)
+    for i in range(3):
+        var a = ang+2.094395*i
+        for n in range(-2,3):
+            var b = a+n*0.13
+            var r = radius+abs(n)
+            disc(tx+cos(b)*r,ty+sin(b)*r,2,"031628")
+            disc(tx+cos(b)*r,ty+sin(b)*r,1,color)
+    disc(tx,ty,2,"031628")
+    disc(tx,ty,1,milk)
+    if energy<13-2*pulse_rank:
+        color = red
+    for i in range(6):
+        var distance = 21+i*5
+        if distance*distance<(tx-draw_x)*(tx-draw_x)+(ty-draw_y+13)*(ty-draw_y+13):
+            disc(draw_x+cos(ang)*distance,draw_y-13+sin(ang)*distance,1,color)
+    for i in range(int(energy/(13-2*pulse_rank))):
+        box(tx-8+i*2,ty+20,1,3,color)
 
 func world():
     draw_offset = camera_x
@@ -2211,6 +2326,9 @@ func world():
             var width = w*(1-abs(j)*0.16)
             box(g[0]-width,y+j,width*2,1,gold)
         box(g[0]-1,y-3,1,6,milk)
+    for d in dissolving:
+        if visible_x(d[0],60):
+            rupture(d)
     for e in foes:
         if visible_x(e.x,72):
             creature(e)
@@ -2243,6 +2361,7 @@ func world():
         if not particles_enabled:
             break
         box(p[0]-p[2]*(1-blend),p[1]-p[3]*(1-blend),2,2,p[5])
+    targeting()
     draw_offset = 0.0
 
 func plate(x,y,w,h,fill,edge):
@@ -2343,7 +2462,10 @@ func button(i,title):
     if choice==i:
         box(x+3,y+5,2,h-10,ui_tint)
         glyph("arrow",x+17,y+h*0.5,ui_tint)
-    if mode=="settings" and i<3:
+    if mode=="settings" and i==4:
+        label_at(x+91,y+20,title,c,14)
+        label_at(x+235,y+20,["По зоне","Костный мозг","Лимфа","Очаг","Сумерки","Хлорофилл"][theme_id],ui_tint,13)
+    elif mode=="settings" and i<3:
         label_at(x+91,y+h*0.5+5,title,c,14)
         if i==0:
             for j in range(5):
@@ -2659,7 +2781,7 @@ func render_game():
     elif mode=="settings":
         stage_frame(137,40,366,278,"Настройки","bolt")
         button_list()
-        label_at(320,294,"←  →   Изменить      •      F11   Экран",ui_muted,11)
+        label_at(320,309,"←  →   Изменить      •      F11   Экран",ui_muted,11)
     elif mode=="confirm":
         stage_frame(133,86,374,193,"Новая игра","plus")
         label_at(320,157,"Заменить текущее сохранение?",ui_light,14)

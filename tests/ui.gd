@@ -161,6 +161,20 @@ func run():
     scene.queue_redraw()
     await RenderingServer.frame_post_draw
     assert(root.get_texture().get_image().save_png("res://screenshots/14-OMEGA.png")==OK)
+    scene.theme_id = 4
+    scene.pointer_move(440,145)
+    scene.pulse_cd = 0
+    scene.energy = 100
+    scene.launch_pulse()
+    assert(scene.pulse_shots.back()[4]<0)
+    scene.dissolving = [[3175,192,1,13,35]]
+    scene.queue_redraw()
+    await RenderingServer.frame_post_draw
+    assert(root.get_texture().get_image().save_png("res://screenshots/15-Aim.png")==OK)
+    scene.theme_id = 5
+    scene.queue_redraw()
+    await RenderingServer.frame_post_draw
+    assert(root.get_texture().get_image().save_png("res://screenshots/16-Green.png")==OK)
     for size in [Vector2i(960,540),Vector2i(1280,720),Vector2i(1024,768),Vector2i(1280,600)]:
         root.size = size
         await process_frame

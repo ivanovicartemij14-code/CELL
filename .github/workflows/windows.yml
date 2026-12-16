@@ -57,7 +57,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a godot --audio-driver Dummy --script res://tests/ui.gd --quit-after 600 2>&1 | tee /tmp/ui.log
           grep -q CELL_UI_OK /tmp/ui.log
           if grep -E 'SCRIPT ERROR|ERROR:' /tmp/ui.log; then exit 1; fi
-          test "$(find screenshots -name '*.png' | wc -l)" -eq 15
+          test "$(find screenshots -name '*.png' | wc -l)" -eq 17
           zip -j CELL-Screenshots.zip screenshots/*.png
       - uses: actions/upload-artifact@v4
         with:
@@ -65,6 +65,8 @@ jobs:
           path: |
             CELL-Screenshots.zip
             screenshots/CELL-UI.png
+            screenshots/15-Aim.png
+            screenshots/16-Green.png
       - name: Graphics settings and restart stress test
         run: |
           set -euo pipefail
@@ -122,6 +124,6 @@ jobs:
       - run: |
           tag="$GITHUB_REF_NAME"
           if [[ "$GITHUB_REF_TYPE" == branch ]]; then tag="v0.4.$GITHUB_RUN_NUMBER"; fi
-          gh release create "$tag" CELL-Windows-x64.zip CELL-Screenshots.zip screenshots/CELL-UI.png --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CELL $tag" --notes "Windows x64 • Распакуйте архив и запустите CELL.exe."
+          gh release create "$tag" CELL-Windows-x64.zip CELL-Screenshots.zip screenshots/CELL-UI.png screenshots/15-Aim.png screenshots/16-Green.png --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CELL $tag" --notes "Windows x64 • Распакуйте архив и запустите CELL.exe."
         env:
           GH_TOKEN: ${{ github.token }}

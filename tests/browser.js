@@ -133,6 +133,12 @@ let branch = 0;
 let chain = 0;
 let combo_time = 0;
 let wave_pending = false;
+let mouse_y = 0.0;
+let cursor_aim = false;
+let slash_x = 1.0;
+let slash_y = 0.0;
+let dissolving = [];
+let theme_id = 0;
 let mouse_x = -1.0;
 let expedition = false;
 let checkpoint_id = 0;
@@ -244,6 +250,8 @@ foes = [];
 shots = [];
 pulse_shots = [];
 sparks = [];
+dissolving = [];
+cursor_aim = false;
 trail = [];
 gems = [];
 tiles = [];
@@ -390,6 +398,28 @@ sprint_rank += 1;
 checkpoint();
 tone(920,0.18);
 }
+function aim_vector(use_pointer){
+if(use_pointer && cursor_aim){
+let dx = mouse_x+camera_x-px;
+let dy = mouse_y-py+13;
+if(dx*dx+dy*dy>16){
+let a = atan2(dy,dx);
+return [cos(a),sin(a)];
+}
+}
+let vertical = int(down("down"))-int(down("up"));
+if(vertical!=0){
+if(down("left") || down("right")){
+return [face*0.707107,vertical*0.707107];
+}
+return [0.0,vertical*1.0];
+}
+return [face*1.0,0.0];
+}
+function in_slash(dx,dy,reach,width,back){
+let along = dx*slash_x+dy*slash_y;
+return along<reach && along> -back && abs(dy*slash_x-dx*slash_y)<width;
+}
 function launch_pulse(){
 let cost = 13-pulse_rank*2;
 if(pulse_cd>0 || energy<cost){
@@ -397,14 +427,18 @@ return;
 }
 energy -= cost;
 pulse_cd = 19-pulse_rank*2;
-pulse_shots.push([px+face*13,py-15,face*10.0,41]);
-cloud(px+face*15,py-15,"9adbff",5);
+let aim = aim_vector(!down("key_shoot") && !tap("key_shoot"));
+let muzzle_x = px+aim[0]*13;
+let muzzle_y = py-13+aim[1]*13;
+pulse_shots.push([muzzle_x,muzzle_y,aim[0]*10.0,41,aim[1]*10.0]);
+cloud(muzzle_x,muzzle_y,"9adbff",5);
 tone(475,0.09);
 }
 function update_pulses(){
 for(let i of range(pulse_shots.length-1,-1,-1)){
 let pulse = pulse_shots[i];
 pulse[0] += pulse[2];
+pulse[1] += pulse[4];
 pulse[3] -= 1;
 for(let e of foes){
 if(abs(e.x-pulse[0])>33){
@@ -455,7 +489,7 @@ damage(false);
 }
 }
 for(let c of caches){
-if(c[2]==1 && abs(px-c[0])<32 && abs(py-12-c[1])<36 && swing>=11){
+if(c[2]==1 && in_slash(c[0]-px,c[1]-py+12,36,32,17) && swing>=11){
 c[2] = 0;
 cells += 4;
 energy = 100.0;
@@ -474,7 +508,7 @@ if(e.guard==lock[0] && e.hp>0){
 guards += 1;
 }
 }
-let relay_hit = swing>=11 && abs(px-lock[1])<42 && abs(py-13-lock[2])<33;
+let relay_hit = swing>=11 && in_slash(lock[1]-px,lock[2]-py+13,42,33,17);
 if(guards==0 || relay_hit){
 lock[3] = 0;
 cells += 3;
@@ -643,7 +677,7 @@ if(mode=="pause"){
 return ["Вернуться","Инвентарь","Карта","Настройки","Атлас","В главное меню"];
 }
 if(mode=="settings"){
-return ["Звук","Эффекты","Режим экрана","Графика","Назад"];
+return ["Звук","Эффекты","Режим экрана","Графика","Фон","Назад"];
 }
 if(mode=="graphics"){
 return graphics_labels;
@@ -679,7 +713,7 @@ if(mode=="graphics"){
 return [119,63+i*26,402,23];
 }
 if(mode=="settings"){
-return [162,98+37*i,316,32];
+return [162,105+32*i,316,30];
 }
 if(mode=="confirm"){
 return [204,177+37*i,232,31];
@@ -700,6 +734,8 @@ return x>=rect[0] && x<rect[0]+rect[2] && y>=rect[1] && y<rect[1]+rect[3];
 }
 function pointer_move(x,y){
 mouse_x = x;
+mouse_y = y;
+cursor_aim = false;
 ui_hover = -1;
 if(mode=="play"){
 if(x>=174 && x<367 && y>=6 && y<=45){
@@ -710,6 +746,7 @@ if(y>=6 && y<38 && x>=462 && x<632){
 ui_hover = int((x-462)/34);
 return true;
 }
+cursor_aim = true;
 return false;
 }
 for(let i of range(options().length)){
@@ -847,7 +884,7 @@ change_graphics(choice,tap("left") ? -1 : 1);
 }
 return;
 }
-let adjust = mode=="settings" && choice<3 && (tap("left") || tap("right"));
+let adjust = mode=="settings" && (choice<3 || choice==4) && (tap("left") || tap("right"));
 if(!tap("ok") && !adjust){
 return;
 }
@@ -870,6 +907,9 @@ screen();
 }
 else if(choice==3){
 switch_to("graphics");
+}
+else if(choice==4){
+theme_id = (theme_id+1+4*int(tap("left")))%6;
 }
 else{
 switch_to(prior);
@@ -973,6 +1013,8 @@ tiles = [[0,285,143],[500,285,140]];
 foes = [];
 shots = [];
 sparks = [];
+dissolving = [];
+cursor_aim = false;
 gems = [];
 code = routes[zone][room];
 boss = code == 22;
@@ -1107,9 +1149,12 @@ tell("Парирование  •  +20 ATP");
 function combat(){
 let eat = tap("eat");
 if((down("hit") || down("mouse_hit") || tap("mouse_hit")) && swing <= 0 && burst <= 0){
-if((down("mouse_hit") || tap("mouse_hit")) && abs(mouse_x+camera_x-px)>4){
+let aim = aim_vector(down("mouse_hit") || tap("mouse_hit"));
+slash_x = aim[0];
+slash_y = aim[1];
+if(abs(slash_x)>0.01){
 face = 1;
-if(mouse_x+camera_x<px){
+if(slash_x<0){
 face = -1;
 }
 }
@@ -1213,7 +1258,7 @@ vy = -6.5;
 spring_lift = 9;
 }
 }
-else if(swing >= 14-3*int(expedition) && e.flash <= 0 && abs(dx)<51+extra && dx*face > -17-extra && abs(dy)<35+extra){
+else if(swing >= 14-3*int(expedition) && e.flash <= 0 && in_slash(dx,dy,51+extra,35+extra,17+extra)){
 e.hp -= 1;
 if(e.k==3 && (e.hp==16 || e.hp==8)){
 hp = min(7,hp+3);
@@ -1227,6 +1272,9 @@ cloud(e.x,e.y,"ff98a0",8);
 tone(332,0.08);
 }
 if(e.hp <= 0){
+if(e.k!=3){
+dissolving.push([e.x,e.y,e.k,0,e.x-px]);
+}
 foes.splice(i,1);
 collect();
 if(run_seed>0){
@@ -1282,14 +1330,8 @@ if(b[2]>0){
 reflect_dir = -1;
 }
 }
-pulse_shots.push([b[0],b[1],reflect_dir*10.0,41]);
+pulse_shots.push([b[0],b[1],reflect_dir*10.0,41,0.0]);
 shots.splice(i,1);
-}
-else if(run_seed>0 && swing>=14-3*int(expedition) && abs(shot_dx)<54 && shot_dx*face>=0 && abs(b[1]-py+13)<30){
-shots.splice(i,1);
-energy = min(100.0,energy+5);
-cloud(b[0],b[1],aqua,6);
-tone(880,0.07);
 }
 else if(abs(b[0]-px)<11 && abs(b[1]-py+12)<14 && burst <= 0){
 damage(false);
@@ -1468,6 +1510,12 @@ tone(root_note*[2,3,4,6,4,3,4.7568,3][beat%8],0.48);
 }
 }
 if(mode=="play" || mode=="dead"){
+for(let i of range(dissolving.length-1,-1,-1)){
+dissolving[i][3] += 1;
+if(dissolving[i][3]>=28){
+dissolving.splice(i,1);
+}
+}
 for(let i of range(sparks.length-1,-1,-1)){
 let p = sparks[i];
 p[0] += p[2];
@@ -1589,13 +1637,31 @@ function parallax_offset(scroll){
 return scroll*0.026;
 }
 function backdrop(){
-let sky = ["150f29","051729","190d24"][zone];
-let tone_mid = ["68204b","095062","781936"][zone];
-let lit = ["ff846f","5cffdc","ff435c"][zone];
-let shadow = ["130f23","041429","130b1b"][zone];
+let palette = zone;
+if(theme_id>0){
+palette = theme_id-1;
+}
+let sky = ["150f29","051729","190d24","090d2e","041c1c"][palette];
+let tone_mid = ["68204b","095062","781936","423985","226452"][palette];
+let lit = ["ff846f","5cffdc","ff435c","ceadff","dcff85"][palette];
+let shadow = ["130f23","041429","130b1b","0b1032","032120"][palette];
 let shift = parallax_offset(camera_x);
 let tm = clock_fx*0.012;
 draw_sky(sky,tone_mid,shift);
+if(palette==3){
+for(let i of range(24)){
+fleck((i*179+750-int(shift))%721-30,55+i*83%247,2,"b999ff80");
+}
+}
+if(palette==4){
+for(let i of range(11)){
+let bx = i*67+25-int(shift);
+let by = 100+i*71%190+sin(tm+i)*8;
+disc(bx,by,24,lit+"33");
+disc(bx,by,22,shadow+"ca");
+disc(bx-10,by-11,4,lit+"60");
+}
+}
 for(let j of range(8)){
 let x = (113*j+room*51+808-int(shift))%800-72;
 let y = (j*131+zone*17)%260+30;
@@ -1785,8 +1851,8 @@ let arc = -1.52+prog*3.35;
 for(let i of range(27)){
 let a = arc-i*0.064;
 let radius = 47-i*0.45;
-let ax = hx+face*cos(a)*radius;
-let ay = hy+sin(a)*radius*0.72;
+let ax = hx+(slash_x*cos(a)-slash_y*sin(a)*0.72)*radius;
+let ay = hy+(slash_y*cos(a)+slash_x*sin(a)*0.72)*radius;
 disc(ax,ay,5-i*0.16,"51e9ee66");
 disc(ax,ay,3-i*0.09,milk);
 if(i==0){
@@ -1978,10 +2044,78 @@ for(let p of pulse_shots){
 if(visible_x(p[0],22)){
 let direction = p[2]/10.0;
 halo(p[0],p[1],16,"74e9ff");
-box(p[0]-6-direction*6,p[1]-1,13,3,"74e9ff88");
+for(let n of range(1,5)){
+disc(p[0]-n*direction*3,p[1]-n*p[4]*0.3,3.0-n*0.45,"74e9ff88");
+}
 box(p[0]-4,p[1]-2,9,5,aqua);
 box(p[0],p[1]-2,4,4,milk);
 }
+}
+}
+function rupture(d){
+let t = (d[3]+blend)/28.0;
+let x = d[0]+clamp(d[4],-15,15)*t;
+let y = d[1]-sin(t*3.14159)*8;
+let c = [red,"60bdff","cf7aff"][d[2]];
+let radius = 11+sin(t*10)*3-t*12;
+if(t<0.56){
+disc(x,y,radius+2,"381539");
+disc(x,y,radius,c);
+disc(x,y,5*(1-t),milk);
+}
+for(let i of range(10)){
+let a = i*0.628319+t*(d[2]-1);
+let r = 9+max(0.0,t-0.18)*(21+i%3*8);
+let tx = x+cos(a)*r;
+let ty = y+sin(a)*r+t*t*12;
+disc(tx,ty,5*(1-t),c);
+if(t<0.52){
+disc(tx,ty,2,milk);
+}
+}
+}
+function targeting(){
+if(!cursor_aim || mode!="play" || !expedition){
+return;
+}
+let tx = mouse_x+camera_x;
+let ty = mouse_y;
+let color = aqua;
+let radius = 11+max(0,pulse_cd)*0.28;
+for(let target of foes){
+let size = 17;
+if(target.k==3){
+size = 33;
+}
+if(abs(target.x-tx)<size && abs(target.y-ty)<size){
+color = gold;
+radius = 9;
+break;
+}
+}
+let ang = atan2(ty-draw_y+13,tx-draw_x);
+for(let i of range(3)){
+let a = ang+2.094395*i;
+for(let n of range(-2,3)){
+let b = a+n*0.13;
+let r = radius+abs(n);
+disc(tx+cos(b)*r,ty+sin(b)*r,2,"031628");
+disc(tx+cos(b)*r,ty+sin(b)*r,1,color);
+}
+}
+disc(tx,ty,2,"031628");
+disc(tx,ty,1,milk);
+if(energy<13-2*pulse_rank){
+color = red;
+}
+for(let i of range(6)){
+let distance = 21+i*5;
+if(distance*distance<(tx-draw_x)*(tx-draw_x)+(ty-draw_y+13)*(ty-draw_y+13)){
+disc(draw_x+cos(ang)*distance,draw_y-13+sin(ang)*distance,1,color);
+}
+}
+for(let i of range(int(energy/(13-2*pulse_rank)))){
+box(tx-8+i*2,ty+20,1,3,color);
 }
 }
 function world(){
@@ -2032,6 +2166,11 @@ box(g[0]-width,y+j,width*2,1,gold);
 }
 box(g[0]-1,y-3,1,6,milk);
 }
+for(let d of dissolving){
+if(visible_x(d[0],60)){
+rupture(d);
+}
+}
 for(let e of foes){
 if(visible_x(e.x,72)){
 creature(e);
@@ -2078,6 +2217,7 @@ break;
 }
 box(p[0]-p[2]*(1-blend),p[1]-p[3]*(1-blend),2,2,p[5]);
 }
+targeting();
 draw_offset = 0.0;
 }
 function plate(x,y,w,h,fill,edge){
@@ -2198,7 +2338,11 @@ if(choice==i){
 box(x+3,y+5,2,h-10,ui_tint);
 glyph("arrow",x+17,y+h*0.5,ui_tint);
 }
-if(mode=="settings" && i<3){
+if(mode=="settings" && i==4){
+label_at(x+91,y+20,title,c,14);
+label_at(x+235,y+20,["По зоне","Костный мозг","Лимфа","Очаг","Сумерки","Хлорофилл"][theme_id],ui_tint,13);
+}
+else if(mode=="settings" && i<3){
 label_at(x+91,y+h*0.5+5,title,c,14);
 if(i==0){
 for(let j of range(5)){
@@ -2590,7 +2734,7 @@ graphics_screen();
 else if(mode=="settings"){
 stage_frame(137,40,366,278,"Настройки","bolt");
 button_list();
-label_at(320,294,"←  →   Изменить      •      F11   Экран",ui_muted,11);
+label_at(320,309,"←  →   Изменить      •      F11   Экран",ui_muted,11);
 }
 else if(mode=="confirm"){
 stage_frame(133,86,374,193,"Новая игра","plus");
@@ -2746,3 +2890,22 @@ function testCounter(){
  console.log('CELL_COUNTER_SCROLL_SEAL_OK')
 }
 testCounter()
+
+function testBiology(){
+ const expect=(v,k)=>{if(!v)throw Error(k)}
+ saved=[0,0,0,0,0,5233,0,1,0,0,0];resume_run()
+ held={};pressed={};px=180;py=220;foes=[];camera_x=0
+ pointer_move(180,100);launch_pulse()
+ expect(pulse_shots[0][4]<-9.9&&abs(pulse_shots[0][2])<0.01,'vertical')
+ shots=[[px+30,py-13,-1,0]];held={hit:true};combat()
+ expect(shots.length===1,'sword cannot deflect')
+ swing=0;held={mouse_hit:true};spawn(0,[150,189,60]);foes[0].hp=1;particles_enabled=false;combat()
+ expect(foes.length===0&&dissolving.length===1&&slash_y<-.99,'upward melee')
+ held={};shots=[];interpolate_frame(1);render_game()
+ for(let n=0;n<29;n++)motion_step()
+ expect(!dissolving.length,'cleanup')
+ switch_to("settings");choice=4
+ for(let n=1;n<=6;n++){pressed={ok:true};motion_step();render_game();expect(theme_id===n%6,'palette')}
+ console.log('CELL_AIM_RUPTURE_THEME_OK')
+}
+testBiology()
