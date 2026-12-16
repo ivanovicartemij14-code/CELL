@@ -37,6 +37,16 @@ jobs:
           if grep -E 'SCRIPT ERROR|ERROR:' /tmp/{import,test}.log; then exit 1; fi
           godot --headless --quit-after 8 2>&1 | tee /tmp/menu.log
           if grep -E 'SCRIPT ERROR|ERROR:' /tmp/menu.log; then exit 1; fi
+      - name: Check menu and gameplay in OpenGL software rendering
+        run: |
+          set -euo pipefail
+          if ! command -v xvfb-run || ! command -v xauth; then
+            sudo apt-get update -qq
+            sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          fi
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a godot --audio-driver Dummy --script res://tests/display.gd --quit-after 360 2>&1 | tee /tmp/display.log
+          grep -q CELL_DISPLAY_OK /tmp/display.log
+          if grep -E 'SCRIPT ERROR|ERROR:' /tmp/display.log; then exit 1; fi
       - name: Export and package
         run: |
           set -euo pipefail

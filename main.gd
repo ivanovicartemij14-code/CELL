@@ -57,7 +57,7 @@ func screen():
         DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 
 func tone(freq,seconds):
-    if testing or volume==0:
+    if testing or volume==0 or DisplayServer.get_name()=="headless":
         return
     var key = str(freq)+"/"+str(seconds)
     if not bank.has(key):
@@ -79,6 +79,13 @@ func tone(freq,seconds):
     player.stream = bank[key]
     player.finished.connect(player.queue_free)
     player.play()
+
+func _exit_tree():
+    for child in get_children():
+        if child is AudioStreamPlayer:
+            child.stop()
+            child.stream = null
+    bank.clear()
 
 func box(x,y,w,h,c):
     draw_rect(Rect2(floor(x),floor(y),ceil(w),ceil(h)),Color(c))
