@@ -1486,6 +1486,9 @@ let trail = [];
 let hero_shell = ["     bbbbb     ","   bbcccccbba  ","  bccddcccccae "," bcddcccccccabe"," bccaaaaaaaaabe","bcaafffffffffae","bcaafffffffffae","bcaafffffffffae","ebcaafffffffaee"," ebbaaaaaaabee ","  eeabbbbbbee  ","    eeeeeee    "];
 function motion_step(){
 if(hit_stop>0 && mode=="play"){
+prev_x = px;
+prev_y = py;
+camera_prev = camera_follow;
 hit_stop -= 1;
 if(!tap("esc") && !tap("jump") && !tap("parry") && !tap("dash")){
 return;
@@ -1616,6 +1619,7 @@ layer(1.0,0.0,biome_weight);
 environment_layer(biome_b,false);
 }
 layer(1.0,0.0,1.0);
+mist_field();
 }
 function environment_layer(area,sky_pass){
 let palette = 0;
@@ -1645,7 +1649,7 @@ if(roaming){
 architecture(area);
 }
 if(palette==3){
-for(let i of range(24)){
+for(let i of range(6+quality*4)){
 fleck((i*179+750-int(shift))%721-30,55+i*83%247,2,"b999ff80");
 }
 }
@@ -1658,9 +1662,19 @@ disc(bx,by,22,shadow+"ca");
 disc(bx-10,by-11,4,lit+"60");
 }
 }
-for(let j of range(8)){
+if(!roaming){
+mist_field();
+}
+}
+function mist_field(){
+let shift = parallax_offset(camera_x);
+let tm = clock_fx*0.012;
+let lit = "8ad7e7";
+let tone_mid = "204054";
+let shadow = "050d20";
+for(let j of range(3+quality)){
 let x = (113*j+room*51+808-int(shift))%800-72;
-let y = (j*131+area*17)%260+30;
+let y = (j*131+17)%260+30;
 let r = 30+(j*31)%53;
 disc(x,y,r,lit+"13");
 if(shadows_enabled){
@@ -1671,18 +1685,18 @@ if(shadows_enabled){
 disc(x+11,y-6,r*0.39,shadow+"68");
 }
 if(detail>0){
-for(let n of range(4+quality*2)){
+for(let n of range(quality*2)){
 let a = j+n*2.4+tm*0.09;
 disc(x+cos(a)*r*0.81,y+sin(a)*r*0.81,1+n%4,lit+"23");
 }
 }
 }
-for(let j of range(5)){
+for(let j of range(1+quality)){
 let seed = room*17+j*97;
 let points = [];
-for(let i of range(-14,185,4)){
+for(let i of range(-14,197,9)){
 let x = i*4-shift*1.6+43;
-let y = j*85+23*sin(i*0.07+seed)+16*sin(i*0.031+tm*0.2+j);
+let y = j*105+23*sin(i*0.07+seed)+16*sin(i*0.031+tm*0.2+j);
 points.push(point(x,y));
 if(detail>0 && i%28==2){
 disc(x,y+3,2,lit+"39");
@@ -1691,10 +1705,10 @@ disc(x,y+3,2,lit+"39");
 ribbon(points,12,shadow+"a8");
 ribbon(points,2,lit+"39");
 }
-for(let i of range(10+quality*18)){
+for(let i of range(3+quality*10)){
 let x = (i*107+810-draw_x*0.24+clock_fx*(0.11+0.07*(i%4)));
 x -= int(x/730)*730+40;
-let y = (i*83+area*13)%335+sin(tm+i)*12;
+let y = (i*83+13)%335+sin(tm+i)*12;
 if(i%8==0){
 disc(x,y,10,tone_mid);
 disc(x-1,y-2,8,lit+"60");
@@ -1705,7 +1719,7 @@ else if(particles_enabled){
 box(x,y,1+i%2,1+i%2,lit+"9a");
 }
 }
-for(let i of range(44)){
+for(let i of range(0,44,1+int(quality<3))){
 let x = i*16-14;
 let h = 22+sin(i*0.71)*10+cos(i*0.35)*8;
 disc(x,363-h*0.4,h,tone_mid);
@@ -1764,11 +1778,15 @@ function avatar(x,y,s){
 let tm = clock_fx;
 let run = min(1.0,abs(vx)/3.1);
 let tilt = clamp(vx*0.26,-1.7,1.7);
-let pulse = sin(tm*0.069)*0.46;
+let pulse = sin(tm*0.069)*0.46+sin(tm*0.138)*0.12;
 let step_fx = stride-(1-blend)*abs(px-prev_x)*0.13;
 let lift = abs(sin(step_fx))*1.35*run;
 let squash = compression*0.28;
 let f = face;
+if(s==2 && ladder_at()>=0 && !ground && (down("up") || down("down"))){
+tilt = sin(tm*0.28)*0.85;
+pulse += cos(tm*0.55)*0.5;
+}
 if(!ground){
 lift = 0;
 squash = -abs(vy)*0.011;
@@ -1798,6 +1816,13 @@ for(let n of range(9)){
 let ang = n*0.69813+tm*0.1;
 let rad = 20+sin(tm*0.15+n)*4+rebirth*0.36;
 disc(x+cos(ang)*rad,y-14+sin(ang)*rad,2,shine);
+}
+}
+if(flourish>0){
+for(let k of range(12)){
+let theta = k*0.523599+tm*0.045;
+let ring = 12+(50-flourish)*0.75;
+disc(x+cos(theta)*ring,y-15+sin(theta)*ring,1+flourish*0.045,gold);
 }
 }
 for(let n of range(genes.length)){
@@ -1887,6 +1912,9 @@ fleck(ax,ay,6,milk);
 }
 function creature(e){
 let x = e.ox+(e.x-e.ox)*blend;
+if(e.flash>7){
+x += sin(e.flash*1.6)*2.1;
+}
 let y = e.oy+(e.y-e.oy)*blend;
 let tm = clock_fx+e.home;
 let c = [red,"60bdff","cf7aff","ff365c"][e.k];
@@ -1910,6 +1938,9 @@ c = milk;
 let r = 11;
 if(e.k==3){
 r = 30;
+}
+else if(e.cool>0 && e.cool<17 && e.k>0){
+halo(x,y,18+sin(clock_fx*0.4)*6,gold);
 }
 halo(x,y,r*2,c);
 if(e.k==3){
@@ -2215,7 +2246,7 @@ rupture(d);
 }
 }
 for(let e of foes){
-if(visible_x(e.x,72)){
+if(abs(e.y-camera_y-180)<256 && visible_x(e.x,72)){
 creature(e);
 }
 }
@@ -3099,6 +3130,9 @@ vault_art();
 return;
 }
 for(let i of active_chunks){
+if(wy(i)>camera_y+370 || wy(i)+500<camera_y){
+continue;
+}
 if(i<4 && genes.indexOf(i)<0){
 let gene = ledges[i][2];
 let gx = wx(i)+gene[0]+36;
@@ -3609,9 +3643,8 @@ let c = hues[p[4]];
 if(shadows_enabled){
 box(x+13,y+11,w,h,"0106159b");
 }
-for(let d of range(12,0,-2)){
-box(x+d,y+d*0.68,w,h,"193040");
-}
+box(x+11,y+7,w,h,"193040");
+box(x+6,y+4,w,h,"21384a");
 box(x,y,w,h,"0a101e");
 box(x+3,y+3,w-6,h-6,"132335");
 box(x+w-4,y+2,3,h-3,c+"45");
@@ -3715,7 +3748,7 @@ box(x-rim,top+7,2*rim,1,c);
 }
 label_at(x,y-65,map_titles[i],milk,10);
 }
-if(quality==0){
+if(quality==0 || y>camera_y+670){
 continue;
 }
 for(let n of range(5)){
@@ -3724,10 +3757,15 @@ if(!visible_x(bx,145)){
 continue;
 }
 let by = y-215+(i*19+n*71)%98;
+if(by<camera_y-115 || by>camera_y+490){
+continue;
+}
 box(bx-82,by-91,168,175,"050c19a0");
 for(let k of range(4)){
 let inset = k*8;
-box(bx-80+inset,by-88+inset,160-inset*2,167-inset*2,"081528");
+if(k==0){
+box(bx-80,by-88,160,167,"081528");
+}
 box(bx-80+inset,by-88+inset,160-inset*2,3,c+"4a");
 box(bx-80+inset,by-88+inset,3,167-inset*2,c+"30");
 }
@@ -3805,8 +3843,8 @@ let x = camera_x;
 let y = camera_y;
 let t = clock_fx;
 if(effects[5]){
-for(let i of range(6)){
-disc(x+76+i*108+sin(t*0.008+i)*39,y+279+sin(t*0.014+i)*24,96,"9fdfff08");
+for(let i of range(4)){
+disc(x+76+i*158+sin(t*0.008+i)*39,y+279+sin(t*0.014+i)*24,96,"9fdfff08");
 }
 }
 if(effects[6]){
@@ -3818,7 +3856,7 @@ box(sx-n*6,y+24+n*14,28+n*5,14,"b6faff08");
 }
 }
 if(effects[7] && particles_enabled){
-for(let i of range(8+quality*5)){
+for(let i of range(4+quality*4)){
 let sx = x+(i*113+1104-int(camera_x*0.17))%650;
 let sy = y+int(i*173+t*(2+i%4))%360;
 let owner = region_at(sx,sy);

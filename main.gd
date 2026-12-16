@@ -1626,6 +1626,9 @@ var hero_shell = ["     bbbbb     ","   bbcccccbba  ","  bccddcccccae "," bcddcc
 
 func motion_step():
     if hit_stop>0 and mode=="play":
+        prev_x = px
+        prev_y = py
+        camera_prev = camera_follow
         hit_stop -= 1
         if not tap("esc") and not tap("jump") and not tap("parry") and not tap("dash"):
             return
@@ -1728,6 +1731,7 @@ func backdrop():
         layer(1.0,0.0,biome_weight)
         environment_layer(biome_b,false)
     layer(1.0,0.0,1.0)
+    mist_field()
 
 func environment_layer(area,sky_pass):
     var palette = 0
@@ -1751,7 +1755,7 @@ func environment_layer(area,sky_pass):
     if roaming:
         architecture(area)
     if palette==3:
-        for i in range(24):
+        for i in range(6+quality*4):
             fleck((i*179+750-int(shift))%721-30,55+i*83%247,2,"b999ff80")
     if palette==4:
         for i in range(11):
@@ -1760,9 +1764,18 @@ func environment_layer(area,sky_pass):
             disc(bx,by,24,lit+"33")
             disc(bx,by,22,shadow+"ca")
             disc(bx-10,by-11,4,lit+"60")
-    for j in range(8):
+    if not roaming:
+        mist_field()
+
+func mist_field():
+    var shift = parallax_offset(camera_x)
+    var tm = clock_fx*0.012
+    var lit = "8ad7e7"
+    var tone_mid = "204054"
+    var shadow = "050d20"
+    for j in range(3+quality):
         var x = (113*j+room*51+808-int(shift))%800-72
-        var y = (j*131+area*17)%260+30
+        var y = (j*131+17)%260+30
         var r = 30+(j*31)%53
         disc(x,y,r,lit+"13")
         if shadows_enabled:
@@ -1771,24 +1784,24 @@ func environment_layer(area,sky_pass):
         if shadows_enabled:
             disc(x+11,y-6,r*0.39,shadow+"68")
         if detail>0:
-            for n in range(4+quality*2):
+            for n in range(quality*2):
                 var a = j+n*2.4+tm*0.09
                 disc(x+cos(a)*r*0.81,y+sin(a)*r*0.81,1+n%4,lit+"23")
-    for j in range(5):
+    for j in range(1+quality):
         var seed = room*17+j*97
         var points = []
-        for i in range(-14,185,4):
+        for i in range(-14,197,9):
             var x = i*4-shift*1.6+43
-            var y = j*85+23*sin(i*0.07+seed)+16*sin(i*0.031+tm*0.2+j)
+            var y = j*105+23*sin(i*0.07+seed)+16*sin(i*0.031+tm*0.2+j)
             points.append(point(x,y))
             if detail>0 and i%28==2:
                 disc(x,y+3,2,lit+"39")
         ribbon(points,12,shadow+"a8")
         ribbon(points,2,lit+"39")
-    for i in range(10+quality*18):
+    for i in range(3+quality*10):
         var x = (i*107+810-draw_x*0.24+clock_fx*(0.11+0.07*(i%4))) 
         x -= int(x/730)*730+40
-        var y = (i*83+area*13)%335+sin(tm+i)*12
+        var y = (i*83+13)%335+sin(tm+i)*12
         if i%8==0:
             disc(x,y,10,tone_mid)
             disc(x-1,y-2,8,lit+"60")
@@ -1796,7 +1809,7 @@ func environment_layer(area,sky_pass):
             box(x-5,y-8,6,2,lit+"99")
         elif particles_enabled:
             box(x,y,1+i%2,1+i%2,lit+"9a")
-    for i in range(44):
+    for i in range(0,44,1+int(quality<3)):
         var x = i*16-14
         var h = 22+sin(i*0.71)*10+cos(i*0.35)*8
         disc(x,363-h*0.4,h,tone_mid)
@@ -1847,11 +1860,14 @@ func avatar(x,y,s):
     var tm = clock_fx
     var run = min(1.0,abs(vx)/3.1)
     var tilt = clamp(vx*0.26,-1.7,1.7)
-    var pulse = sin(tm*0.069)*0.46
+    var pulse = sin(tm*0.069)*0.46+sin(tm*0.138)*0.12
     var step_fx = stride-(1-blend)*abs(px-prev_x)*0.13
     var lift = abs(sin(step_fx))*1.35*run
     var squash = compression*0.28
     var f = face
+    if s==2 and ladder_at()>=0 and not ground and (down("up") or down("down")):
+        tilt = sin(tm*0.28)*0.85
+        pulse += cos(tm*0.55)*0.5
     if not ground:
         lift = 0
         squash = -abs(vy)*0.011
@@ -1876,6 +1892,11 @@ func avatar(x,y,s):
                 var ang = n*0.69813+tm*0.1
                 var rad = 20+sin(tm*0.15+n)*4+rebirth*0.36
                 disc(x+cos(ang)*rad,y-14+sin(ang)*rad,2,shine)
+        if flourish>0:
+            for k in range(12):
+                var theta = k*0.523599+tm*0.045
+                var ring = 12+(50-flourish)*0.75
+                disc(x+cos(theta)*ring,y-15+sin(theta)*ring,1+flourish*0.045,gold)
         for n in range(genes.size()):
             var ang = 3.65+n*0.63+0.12*sin(tm*0.1)
             fleck(x+cos(ang)*16,y-14+sin(ang)*16,3,gold)
@@ -1944,6 +1965,8 @@ func avatar(x,y,s):
 
 func creature(e):
     var x = e.ox+(e.x-e.ox)*blend
+    if e.flash>7:
+        x += sin(e.flash*1.6)*2.1
     var y = e.oy+(e.y-e.oy)*blend
     var tm = clock_fx+e.home
     var c = [red,"60bdff","cf7aff","ff365c"][e.k]
@@ -1962,6 +1985,8 @@ func creature(e):
     var r = 11
     if e.k==3:
         r = 30
+    elif e.cool>0 and e.cool<17 and e.k>0:
+        halo(x,y,18+sin(clock_fx*0.4)*6,gold)
     halo(x,y,r*2,c)
     if e.k==3:
         var arms = 12
@@ -2200,7 +2225,7 @@ func world():
         if visible_x(d[0],60):
             rupture(d)
     for e in foes:
-        if visible_x(e.x,72):
+        if abs(e.y-camera_y-180)<256 and visible_x(e.x,72):
             creature(e)
     for b in shots:
         if not visible_x(b[0],22):
@@ -2919,6 +2944,8 @@ func world_art():
         vault_art()
         return
     for i in active_chunks:
+        if wy(i)>camera_y+370 or wy(i)+500<camera_y:
+            continue
         if i<4 and genes.find(i)<0:
             var gene = ledges[i][2]
             var gx = wx(i)+gene[0]+36
@@ -3327,8 +3354,8 @@ func structure_art():
         var c = hues[p[4]]
         if shadows_enabled:
             box(x+13,y+11,w,h,"0106159b")
-        for d in range(12,0,-2):
-            box(x+d,y+d*0.68,w,h,"193040")
+        box(x+11,y+7,w,h,"193040")
+        box(x+6,y+4,w,h,"21384a")
         box(x,y,w,h,"0a101e")
         box(x+3,y+3,w-6,h-6,"132335")
         box(x+w-4,y+2,3,h-3,c+"45")
@@ -3414,17 +3441,20 @@ func corridor_art():
                 box(x-rim,top,2*rim,8,"0d1e2b")
                 box(x-rim,top+7,2*rim,1,c)
             label_at(x,y-65,map_titles[i],milk,10)
-        if quality==0:
+        if quality==0 or y>camera_y+670:
             continue
         for n in range(5):
             var bx = x+232+n*225
             if not visible_x(bx,145):
                 continue
             var by = y-215+(i*19+n*71)%98
+            if by<camera_y-115 or by>camera_y+490:
+                continue
             box(bx-82,by-91,168,175,"050c19a0")
             for k in range(4):
                 var inset = k*8
-                box(bx-80+inset,by-88+inset,160-inset*2,167-inset*2,"081528")
+                if k==0:
+                    box(bx-80,by-88,160,167,"081528")
                 box(bx-80+inset,by-88+inset,160-inset*2,3,c+"4a")
                 box(bx-80+inset,by-88+inset,3,167-inset*2,c+"30")
             for side in [-1,1]:
@@ -3486,15 +3516,15 @@ func atmosphere():
     var y = camera_y
     var t = clock_fx
     if effects[5]:
-        for i in range(6):
-            disc(x+76+i*108+sin(t*0.008+i)*39,y+279+sin(t*0.014+i)*24,96,"9fdfff08")
+        for i in range(4):
+            disc(x+76+i*158+sin(t*0.008+i)*39,y+279+sin(t*0.014+i)*24,96,"9fdfff08")
     if effects[6]:
         for i in range(3):
             var sx = x+106+i*252-int(camera_x*0.11)%252
             for n in range(13):
                 box(sx-n*6,y+24+n*14,28+n*5,14,"b6faff08")
     if effects[7] and particles_enabled:
-        for i in range(8+quality*5):
+        for i in range(4+quality*4):
             var sx = x+(i*113+1104-int(camera_x*0.17))%650
             var sy = y+int(i*173+t*(2+i%4))%360
             var owner = region_at(sx,sy)
