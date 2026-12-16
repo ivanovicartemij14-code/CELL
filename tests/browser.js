@@ -833,6 +833,28 @@ switch_to(panel);
 }
 function panel_input(){
 if(mode=="play"){
+if(roaming && lift_to>=0){
+ride_lift();
+return;
+}
+if(roaming && near_node() && (tap("up") || tap("down"))){
+let other = region_at(px,py+chunk_h*(1-2*int(tap("up"))));
+if(other>=0){
+if(accessible(other)){
+lift_to = other;
+shots = [];
+pulse_shots = [];
+vy = 0;
+vx = 0;
+ground = false;
+tone(423,0.28);
+}
+else{
+tell(gate_note(other));
+}
+return;
+}
+}
 if(tap("shop")){
 if(expedition){
 open_shop();
@@ -1267,6 +1289,9 @@ tone(216,0.09);
 }
 for(let i of range(foes.length-1,-1,-1)){
 let e = foes[i];
+if(roaming && abs(e.base-py)>390 && e.k!=3){
+continue;
+}
 if(expedition && abs(e.home-px)>460 && e.k!=3){
 continue;
 }
@@ -1533,6 +1558,15 @@ vx = face*3;
 }
 if(expedition){
 let next_x = clamp(px+vx,10,zone_length-12);
+if(roaming){
+let cross = region_at(next_x,wy(region)+460);
+if(cross<0 || (cross!=region && !accessible(cross))){
+next_x = clamp(next_x,wx(region)+10,wx(region)+chunk_w-10);
+if(cross>=0 && duration<65){
+tell(gate_note(cross));
+}
+}
+}
 for(let lock of locks){
 if(lock[3]==1 && px<=lock[0]-12 && next_x>lock[0]-12){
 next_x = lock[0]-12;
@@ -1549,6 +1583,9 @@ px = clamp(px+vx,10,627);
 }
 let old = py;
 py += vy;
+if(roaming){
+py = max(wy(region)+24,py);
+}
 ground = false;
 for(let t of tiles){
 if(t[1]<old || t[1]>py){
@@ -1682,6 +1719,9 @@ let facing_before = face;
 prev_x = px;
 prev_y = py;
 for(let e of foes){
+if(roaming && abs(e.base-py)>390 && e.k!=3){
+continue;
+}
 if(expedition && abs(e.home-px)>475 && e.k!=3){
 continue;
 }
@@ -1766,6 +1806,9 @@ return scroll*0.026;
 }
 function backdrop(){
 let palette = zone;
+if(roaming){
+palette = [3,1,2,4,0,3,2][region];
+}
 if(theme_id>0){
 palette = theme_id-1;
 }
@@ -1775,7 +1818,14 @@ let lit = ["ff846f","5cffdc","ff435c","ceadff","dcff85"][palette];
 let shadow = ["130f23","041429","130b1b","0b1032","032120"][palette];
 let shift = parallax_offset(camera_x);
 let tm = clock_fx*0.012;
+if(roaming && theme_id==0){
+sky = ["14172e","041925","240b24","081c1b","251024","0b0c25","1e0921"][region];
+tone_mid = ["534b89","10637b","83254e","3c6444","993f24","34336a","831348"][region];
+}
 draw_sky(sky,tone_mid,shift);
+if(roaming){
+architecture();
+}
 if(palette==3){
 for(let i of range(24)){
 fleck((i*179+750-int(shift))%721-30,55+i*83%247,2,"b999ff80");
@@ -2960,8 +3010,8 @@ let genes = [];
 let depleted = [];
 let slain = [];
 let active_chunks = [];
-let region_names = ["Заброшенная поверхность","Исследовательская лаборатория"];
-let coords = [[0,0],[1,0]];
+let region_names = ["Заброшенная поверхность","Исследовательская лаборатория","Заражённый биологический сектор","Токсичные коллекторы","Энергетический реактор","Подземные бездны","Центральное ядро"];
+let coords = [[0,0],[1,0],[2,0],[0,1],[1,1],[2,1],[3,1]];
 let chunk_w = 1280;
 let chunk_h = 540;
 function wx(i){
@@ -2992,7 +3042,7 @@ if(!world_write([1,anchor,cells,lost,stamp,pulse_rank,sprint_rank,region,discove
 tell("Ошибка записи мира");
 }
 }
-let ledges = [[[220,402,123],[355,339,114],[486,280,158],[612,216,85],[465,154,83],[814,399,216],[956,327,145],[1110,268,114]],[[238,398,80],[320,330,70],[230,268,110],[354,205,310],[714,402,102],[830,344,79],[936,288,86],[1030,229,145],[907,164,92]]];
+let ledges = [[[220,402,123],[355,339,114],[486,280,158],[612,216,85],[465,154,83],[814,399,216],[956,327,145],[1110,268,114]],[[238,398,80],[320,330,70],[230,268,110],[354,205,310],[714,402,102],[830,344,79],[936,288,86],[1030,229,145],[907,164,92]],[[212,395,161],[409,340,104],[566,297,138],[726,246,152],[923,198,79],[770,131,112],[348,230,105],[1100,385,139],[1014,321,78]],[[215,409,106],[355,362,113],[490,304,139],[655,251,81],[811,194,225],[990,357,244],[414,174,90],[291,121,99]],[[236,403,95],[391,349,105],[548,289,184],[777,340,116],[911,269,106],[1055,211,137],[763,161,87],[416,210,105],[283,149,85]],[[235,391,69],[349,321,69],[451,257,69],[325,192,100],[228,135,85],[632,224,91],[792,290,81],[974,386,98],[1105,304,91],[957,211,80],[803,155,90]],[[234,407,168],[435,350,105],[582,295,115],[738,235,166],[993,167,119],[1088,364,130],[794,376,121],[464,166,135]]];
 function enter_world(){
 let a = world_read();
 if(a.length!=12 || a[0]!=1 || a[1]<0 || a[1]>=coords.length){
@@ -3016,7 +3066,9 @@ slain = a[11];
 start_expedition();
 }
 function land_world(){
+lift_to = -1;
 region = anchor;
+zone = region%3;
 rebirth = 32;
 impact = 0;
 charging = 0;
@@ -3042,9 +3094,20 @@ save_world();
 function near_node(){
 return abs(px-wx(region)-130)<56 && abs(py-wy(region)-462)<24;
 }
+function same_ids(a,b){
+if(a.length!=b.length){
+return false;
+}
+for(let i of range(a.length)){
+if(a[i]!=b[i]){
+return false;
+}
+}
+return true;
+}
 function stream_chunks(){
 let ids = nearby_chunks(px,py);
-if(str(ids)==str(active_chunks)){
+if(same_ids(ids,active_chunks)){
 return;
 }
 active_chunks = ids;
@@ -3086,6 +3149,7 @@ foes[foes.length-1].uid = uid;
 }
 }
 }
+tiles.push([x+secret_x[i]-60,y+119,120]);
 if(slain.indexOf(i*100+80)<0){
 spawn(i%3,[x+600,y+462,132]);
 foes[foes.length-1].uid = i*100+80;
@@ -3174,6 +3238,7 @@ evolve(region);
 let next = region_at(px,py);
 if(next>=0 && next!=region){
 region = next;
+zone = region%3;
 tell(region_names[region]);
 }
 if(near_node() && anchor!=region){
@@ -3186,6 +3251,37 @@ save_world();
 tell("Узел синхронизирован • M карта");
 }
 stream_chunks();
+let local = px-wx(region);
+if(region==5){
+vy = min(vy,5.5);
+}
+if(region==2 && local>730 && local<825 && ground && tap("jump")){
+vy = -12;
+}
+if(region==3 && genes.indexOf(3)>=0){
+energy = min(100,energy+0.22);
+}
+if(region==0 && local>700 && local<780 && !ground){
+vy -= 0.26;
+}
+if(region==1 && local>800 && local<914 && ground){
+energy = min(100,energy+1.3);
+}
+if(region==4 && local>300 && local<400){
+vy -= 0.29;
+}
+if(region==6 && phase>1){
+energy = min(100,energy+0.08);
+}
+if(abs(local-hazards[region])<42 && py>wy(region)+437 && burst<=0 && danger(region)){
+damage(false);
+}
+if(py<wy(region)+130 && abs(local-secret_x[region])<63 && depleted.indexOf(region*100+92)<0){
+cells += 9;
+depleted.push(region*100+92);
+tell("Секрет • "+relics[region]+"  +9");
+save_world();
+}
 }
 function world_art(){
 for(let i of active_chunks){
@@ -3209,8 +3305,16 @@ if(visible_x(x,140)){
 halo(x,y-30,45,aqua);
 disc(x,y-29,15,"126376");
 disc(x,y-29,8+sin(clock_fx*0.09)*2,aqua);
-label_at(x,y-57,"УЗЕЛ   /   B",milk,11);
+let hint = "B • Узел";
+if(i<3){
+hint = "S ↓   /   B";
 }
+else if(i<6){
+hint = "W ↑   /   B";
+}
+label_at(x,y-57,hint,milk,11);
+}
+draw_landmarks(i);
 }
 }
 let pose = "idle";
@@ -3352,6 +3456,137 @@ pose_age += 1;
 pose_lean += (lean-pose_lean)*0.42;
 pose_squash += (deform-pose_squash)*0.57;
 }
+let lift_to = -1;
+let secret_x = [627,1090,672,585,630,550,675];
+let hazards = [910,547,688,820,517,1155,427];
+let relics = ["Чёрный ящик","Журнал смены","Генная проба","Старая помпа","Пусковой код","Эхо зонда","Ключ хозяина"];
+let hues = ["c7baff","64efff","ff769c","b1eb69","ff9955","8988ff","ff497f"];
+function accessible(i){
+if(i==2){
+return can_dash();
+}
+if(i==4){
+return genes.indexOf(3)>=0;
+}
+if(i==5){
+return genes.indexOf(4)>=0;
+}
+if(i==6){
+return genes.indexOf(5)>=0 && genes.indexOf(2)>=0 && can_double();
+}
+return true;
+}
+function gate_note(i){
+return ["","","Нужен рывок из лаборатории","","Нужен фильтр из коллекторов","Победите стража реактора","Нужны биосвет, регенерация и второй прыжок"][i];
+}
+function ride_lift(){
+let target = wy(lift_to)+462;
+py = move_toward(py,target,7);
+stream_chunks();
+if(py==target){
+ground = true;
+lift_to = -1;
+world_tick();
+hurt = 54;
+}
+}
+function danger(i){
+if((i==3 && genes.indexOf(3)>=0) || (i==4 && genes.indexOf(4)>=0)){
+return false;
+}
+return i==3 || (age+i*27)%150>85;
+}
+function draw_landmarks(i){
+let x = wx(i);
+let y = wy(i);
+let c = hues[i];
+let hx = x+hazards[i];
+if(visible_x(hx,70)){
+box(hx-46,y+457,92,5,"562745");
+let tint = c;
+if(danger(i)){
+tint = red;
+}
+for(let n of range(13)){
+let h = 3+sin(clock_fx*0.12+n)*2+int(danger(i))*15;
+box(hx-45+n*7,y+462-h,6,h,tint);
+}
+if(danger(i)){
+halo(hx,y+454,42,red);
+}
+}
+let sx = x+secret_x[i];
+if(visible_x(sx,70) && depleted.indexOf(i*100+92)<0){
+plate(sx-59,y+49,118,69,"090e20",c);
+for(let n of range(12)){
+box(sx-56+n*10,y+52,6,63,c+"42");
+}
+fleck(sx,y+90,5,gold);
+}
+let east = region_at(x+chunk_w,y);
+if(east<0 || !accessible(east)){
+if(visible_x(x+chunk_w,100)){
+box(x+chunk_w-5,y,6,462,c+"90");
+for(let n of range(14)){
+disc(x+chunk_w-3,y+26+n*32,4,c);
+}
+if(east>=0){
+label_at(x+chunk_w-140,y+410,gate_note(east),milk,10);
+}
+}
+}
+}
+function architecture(){
+let c = hues[region];
+let tm = clock_fx*0.025;
+for(let j of range(7)){
+let x = j*118-int(camera_x*0.24)%118;
+let y = 172+sin(j*3.4)*65-int(camera_y*0.12)%70;
+if(region==0){
+box(x, y,79,360,"14192e");
+box(x+17,y-47,3,50,c+"55");
+for(let k of range(4)){
+box(x+8+k*17,y+12,9,21,c+"32");
+}
+}
+else if(region==1){
+box(x+7,0,38,360,"031524");
+box(x+12,0,28,360,c+"2a");
+disc(x+24,y+sin(tm+j)*29,11,c+"75");
+box(x, y+51,54,10,"12394a");
+}
+else if(region==2 || region==3){
+box(x,266,118,94,c+"15");
+for(let k of range(11)){
+disc(x+sin(tm+k*0.35)*9,320-k*14,13-k,"0b1425");
+disc(x+sin(tm+k*0.35)*9,318-k*14,11-k,c+"42");
+}
+disc(x+sin(tm+3.5)*9,181,9+sin(tm+j)*3,c+"85");
+if(region==3){
+box(x,264+sin(j+tm)*3,118,3,c+"55");
+}
+}
+else if(region==4){
+disc(x,y,46,"251728");
+for(let k of range(10)){
+let a = tm+k*0.6283;
+disc(x+cos(a)*42,y+sin(a)*42,8,c+"55");
+}
+disc(x,y,28,c+"52");
+disc(x,y,19,"1a1628");
+}
+else if(region==5){
+for(let k of range(9)){
+box(x+k*5,0,6,y-k*9,"090c24");
+}
+fleck(x,y+sin(tm+j)*17,4,c);
+}
+else{
+for(let k of range(12)){
+let a = k*0.524+tm;
+let radius = 37+sin(tm*3)*6;
+disc(x+cos(a)*radius,y+sin(a)*radius,6,c+"52");
+}}}}
 function checks(){let tests=[];function check(flag,name){if(!flag)throw Error(name);tests.push(name)}
 pressed={ok:1};update_game();check(mode==='play'&&saved.length===7,'start')
 pressed={esc:1};update_game();check(mode==='pause','pause')

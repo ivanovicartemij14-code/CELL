@@ -1293,6 +1293,23 @@ func open_panel(panel):
 
 func panel_input():
     if mode=="play":
+        if roaming and lift_to>=0:
+            ride_lift()
+            return
+        if roaming and near_node() and (tap("up") or tap("down")):
+            var other = region_at(px,py+chunk_h*(1-2*int(tap("up"))))
+            if other>=0:
+                if accessible(other):
+                    lift_to = other
+                    shots = []
+                    pulse_shots = []
+                    vy = 0
+                    vx = 0
+                    ground = false
+                    tone(423,0.28)
+                else:
+                    tell(gate_note(other))
+                return
         if tap("shop"):
             if expedition:
                 open_shop()
@@ -1629,6 +1646,8 @@ func combat():
         tone(216,0.09)
     for i in range(foes.size()-1,-1,-1):
         var e = foes[i]
+        if roaming and abs(e.base-py)>390 and e.k!=3:
+            continue
         if expedition and abs(e.home-px)>460 and e.k!=3:
             continue
         if expedition and boss and e.k!=3:
@@ -1833,6 +1852,12 @@ func play():
         vx = face*3
     if expedition:
         var next_x = clamp(px+vx,10,zone_length-12)
+        if roaming:
+            var cross = region_at(next_x,wy(region)+460)
+            if cross<0 or (cross!=region and not accessible(cross)):
+                next_x = clamp(next_x,wx(region)+10,wx(region)+chunk_w-10)
+                if cross>=0 and duration<65:
+                    tell(gate_note(cross))
         for lock in locks:
             if lock[3]==1 and px<=lock[0]-12 and next_x>lock[0]-12:
                 next_x = lock[0]-12
@@ -1844,6 +1869,8 @@ func play():
         px = clamp(px+vx,10,627)
     var old = py
     py += vy
+    if roaming:
+        py = max(wy(region)+24,py)
     ground = false
     for t in tiles:
         if t[1]<old or t[1]>py:
@@ -1952,6 +1979,8 @@ func motion_step():
     prev_x = px
     prev_y = py
     for e in foes:
+        if roaming and abs(e.base-py)>390 and e.k!=3:
+            continue
         if expedition and abs(e.home-px)>475 and e.k!=3:
             continue
         e.ox = e.x
@@ -2017,6 +2046,8 @@ func parallax_offset(scroll):
 
 func backdrop():
     var palette = zone
+    if roaming:
+        palette = [3,1,2,4,0,3,2][region]
     if theme_id>0:
         palette = theme_id-1
     var sky = ["150f29","051729","190d24","090d2e","041c1c"][palette]
@@ -2025,7 +2056,12 @@ func backdrop():
     var shadow = ["130f23","041429","130b1b","0b1032","032120"][palette]
     var shift = parallax_offset(camera_x)
     var tm = clock_fx*0.012
+    if roaming and theme_id==0:
+        sky = ["14172e","041925","240b24","081c1b","251024","0b0c25","1e0921"][region]
+        tone_mid = ["534b89","10637b","83254e","3c6444","993f24","34336a","831348"][region]
     draw_sky(sky,tone_mid,shift)
+    if roaming:
+        architecture()
     if palette==3:
         for i in range(24):
             fleck((i*179+750-int(shift))%721-30,55+i*83%247,2,"b999ff80")
@@ -2966,8 +3002,8 @@ var genes = []
 var depleted = []
 var slain = []
 var active_chunks = []
-var region_names = ["Заброшенная поверхность","Исследовательская лаборатория"]
-var coords = [[0,0],[1,0]]
+var region_names = ["Заброшенная поверхность","Исследовательская лаборатория","Заражённый биологический сектор","Токсичные коллекторы","Энергетический реактор","Подземные бездны","Центральное ядро"]
+var coords = [[0,0],[1,0],[2,0],[0,1],[1,1],[2,1],[3,1]]
 var chunk_w = 1280
 var chunk_h = 540
 
@@ -2994,7 +3030,7 @@ func save_world():
     if not world_write([1,anchor,cells,lost,stamp,pulse_rank,sprint_rank,region,discovered,genes,depleted,slain]):
         tell("Ошибка записи мира")
 
-var ledges = [[[220,402,123],[355,339,114],[486,280,158],[612,216,85],[465,154,83],[814,399,216],[956,327,145],[1110,268,114]],[[238,398,80],[320,330,70],[230,268,110],[354,205,310],[714,402,102],[830,344,79],[936,288,86],[1030,229,145],[907,164,92]]]
+var ledges = [[[220,402,123],[355,339,114],[486,280,158],[612,216,85],[465,154,83],[814,399,216],[956,327,145],[1110,268,114]],[[238,398,80],[320,330,70],[230,268,110],[354,205,310],[714,402,102],[830,344,79],[936,288,86],[1030,229,145],[907,164,92]],[[212,395,161],[409,340,104],[566,297,138],[726,246,152],[923,198,79],[770,131,112],[348,230,105],[1100,385,139],[1014,321,78]],[[215,409,106],[355,362,113],[490,304,139],[655,251,81],[811,194,225],[990,357,244],[414,174,90],[291,121,99]],[[236,403,95],[391,349,105],[548,289,184],[777,340,116],[911,269,106],[1055,211,137],[763,161,87],[416,210,105],[283,149,85]],[[235,391,69],[349,321,69],[451,257,69],[325,192,100],[228,135,85],[632,224,91],[792,290,81],[974,386,98],[1105,304,91],[957,211,80],[803,155,90]],[[234,407,168],[435,350,105],[582,295,115],[738,235,166],[993,167,119],[1088,364,130],[794,376,121],[464,166,135]]]
 
 func enter_world():
     var a = world_read()
@@ -3018,7 +3054,9 @@ func enter_world():
     start_expedition()
 
 func land_world():
+    lift_to = -1
     region = anchor
+    zone = region%3
     rebirth = 32
     impact = 0
     charging = 0
@@ -3043,9 +3081,17 @@ func land_world():
 func near_node():
     return abs(px-wx(region)-130)<56 and abs(py-wy(region)-462)<24
 
+func same_ids(a,b):
+    if a.size()!=b.size():
+        return false
+    for i in range(a.size()):
+        if a[i]!=b[i]:
+            return false
+    return true
+
 func stream_chunks():
     var ids = nearby_chunks(px,py)
-    if str(ids)==str(active_chunks):
+    if same_ids(ids,active_chunks):
         return
     active_chunks = ids
     var prev_foes = foes
@@ -3078,6 +3124,7 @@ func stream_chunks():
                 if not exists:
                     spawn((i+int(j/3))%3,t)
                     foes[foes.size()-1].uid = uid
+        tiles.append([x+secret_x[i]-60,y+119,120])
         if slain.find(i*100+80)<0:
             spawn(i%3,[x+600,y+462,132])
             foes[foes.size()-1].uid = i*100+80
@@ -3149,6 +3196,7 @@ func world_tick():
     var next = region_at(px,py)
     if next>=0 and next!=region:
         region = next
+        zone = region%3
         tell(region_names[region])
     if near_node() and anchor!=region:
         anchor = region
@@ -3158,6 +3206,28 @@ func world_tick():
         save_world()
         tell("Узел синхронизирован • M карта")
     stream_chunks()
+    var local = px-wx(region)
+    if region==5:
+        vy = min(vy,5.5)
+    if region==2 and local>730 and local<825 and ground and tap("jump"):
+        vy = -12
+    if region==3 and genes.find(3)>=0:
+        energy = min(100,energy+0.22)
+    if region==0 and local>700 and local<780 and not ground:
+        vy -= 0.26
+    if region==1 and local>800 and local<914 and ground:
+        energy = min(100,energy+1.3)
+    if region==4 and local>300 and local<400:
+        vy -= 0.29
+    if region==6 and phase>1:
+        energy = min(100,energy+0.08)
+    if abs(local-hazards[region])<42 and py>wy(region)+437 and burst<=0 and danger(region):
+        damage(false)
+    if py<wy(region)+130 and abs(local-secret_x[region])<63 and depleted.find(region*100+92)<0:
+        cells += 9
+        depleted.append(region*100+92)
+        tell("Секрет • "+relics[region]+"  +9")
+        save_world()
 
 func world_art():
     for i in active_chunks:
@@ -3178,7 +3248,13 @@ func world_art():
             halo(x,y-30,45,aqua)
             disc(x,y-29,15,"126376")
             disc(x,y-29,8+sin(clock_fx*0.09)*2,aqua)
-            label_at(x,y-57,"УЗЕЛ   /   B",milk,11)
+            var hint = "B • Узел"
+            if i<3:
+                hint = "S ↓   /   B"
+            elif i<6:
+                hint = "W ↑   /   B"
+            label_at(x,y-57,hint,milk,11)
+        draw_landmarks(i)
 
 var pose = "idle"
 var pose_age = 0
@@ -3289,3 +3365,109 @@ func animate_cell(was_grounded,fall_speed,facing_before):
     pose_age += 1
     pose_lean += (lean-pose_lean)*0.42
     pose_squash += (deform-pose_squash)*0.57
+
+var lift_to = -1
+var secret_x = [627,1090,672,585,630,550,675]
+var hazards = [910,547,688,820,517,1155,427]
+var relics = ["Чёрный ящик","Журнал смены","Генная проба","Старая помпа","Пусковой код","Эхо зонда","Ключ хозяина"]
+var hues = ["c7baff","64efff","ff769c","b1eb69","ff9955","8988ff","ff497f"]
+
+func accessible(i):
+    if i==2:
+        return can_dash()
+    if i==4:
+        return genes.find(3)>=0
+    if i==5:
+        return genes.find(4)>=0
+    if i==6:
+        return genes.find(5)>=0 and genes.find(2)>=0 and can_double()
+    return true
+
+func gate_note(i):
+    return ["","","Нужен рывок из лаборатории","","Нужен фильтр из коллекторов","Победите стража реактора","Нужны биосвет, регенерация и второй прыжок"][i]
+
+func ride_lift():
+    var target = wy(lift_to)+462
+    py = move_toward(py,target,7)
+    stream_chunks()
+    if py==target:
+        ground = true
+        lift_to = -1
+        world_tick()
+        hurt = 54
+
+func danger(i):
+    if (i==3 and genes.find(3)>=0) or (i==4 and genes.find(4)>=0):
+        return false
+    return i==3 or (age+i*27)%150>85
+
+func draw_landmarks(i):
+    var x = wx(i)
+    var y = wy(i)
+    var c = hues[i]
+    var hx = x+hazards[i]
+    if visible_x(hx,70):
+        box(hx-46,y+457,92,5,"562745")
+        var tint = c
+        if danger(i):
+            tint = red
+        for n in range(13):
+            var h = 3+sin(clock_fx*0.12+n)*2+int(danger(i))*15
+            box(hx-45+n*7,y+462-h,6,h,tint)
+        if danger(i):
+            halo(hx,y+454,42,red)
+    var sx = x+secret_x[i]
+    if visible_x(sx,70) and depleted.find(i*100+92)<0:
+        plate(sx-59,y+49,118,69,"090e20",c)
+        for n in range(12):
+            box(sx-56+n*10,y+52,6,63,c+"42")
+        fleck(sx,y+90,5,gold)
+    var east = region_at(x+chunk_w,y)
+    if east<0 or not accessible(east):
+        if visible_x(x+chunk_w,100):
+            box(x+chunk_w-5,y,6,462,c+"90")
+            for n in range(14):
+                disc(x+chunk_w-3,y+26+n*32,4,c)
+            if east>=0:
+                label_at(x+chunk_w-140,y+410,gate_note(east),milk,10)
+
+func architecture():
+    var c = hues[region]
+    var tm = clock_fx*0.025
+    for j in range(7):
+        var x = j*118-int(camera_x*0.24)%118
+        var y = 172+sin(j*3.4)*65-int(camera_y*0.12)%70
+        if region==0:
+            box(x, y,79,360,"14192e")
+            box(x+17,y-47,3,50,c+"55")
+            for k in range(4):
+                box(x+8+k*17,y+12,9,21,c+"32")
+        elif region==1:
+            box(x+7,0,38,360,"031524")
+            box(x+12,0,28,360,c+"2a")
+            disc(x+24,y+sin(tm+j)*29,11,c+"75")
+            box(x, y+51,54,10,"12394a")
+        elif region==2 or region==3:
+            box(x,266,118,94,c+"15")
+            for k in range(11):
+                disc(x+sin(tm+k*0.35)*9,320-k*14,13-k,"0b1425")
+                disc(x+sin(tm+k*0.35)*9,318-k*14,11-k,c+"42")
+            disc(x+sin(tm+3.5)*9,181,9+sin(tm+j)*3,c+"85")
+            if region==3:
+                box(x,264+sin(j+tm)*3,118,3,c+"55")
+        elif region==4:
+            disc(x,y,46,"251728")
+            for k in range(10):
+                var a = tm+k*0.6283
+                disc(x+cos(a)*42,y+sin(a)*42,8,c+"55")
+            disc(x,y,28,c+"52")
+            disc(x,y,19,"1a1628")
+        elif region==5:
+            for k in range(9):
+                box(x+k*5,0,6,y-k*9,"090c24")
+            fleck(x,y+sin(tm+j)*17,4,c)
+        else:
+            for k in range(12):
+                var a = k*0.524+tm
+                var radius = 37+sin(tm*3)*6
+                disc(x+cos(a)*radius,y+sin(a)*radius,6,c+"52")
