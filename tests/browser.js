@@ -1,7 +1,7 @@
 const {abs,min,max,sin,cos,atan2,trunc:int}=Math,str=String,clamp=(n,a,b)=>max(a,min(b,n)),move_toward=(n,b,k)=>n+clamp(b-n,-k,k);
 function range(a,b,s=1){if(b===undefined){b=a;a=0}let v=[];for(let i=a;s>0?i<b:i>b;i+=s)v.push(i);return v}
 let held={},pressed={};const tap=k=>!!pressed[k],down=k=>!!held[k];
-function screen(){}function tone(){}function persist(){return true}function box(){}function disc(){}function label_at(){}
+function screen(){}function tone(){}let slot=[];function world_read(){return JSON.parse(JSON.stringify(slot))}function world_write(a){slot=JSON.parse(JSON.stringify(a));return true}function persist(){return true}function box(){}function disc(){}function label_at(){}
 function new_seed(){return 0}
 function point(x,y){return [x,y]}
 function ribbon(){}
@@ -161,6 +161,9 @@ let arena_x = 3000;
 let sector_names = [["Капсула","Ниши костного мозга","Мембранная шахта","Камера созревания","Лестница капилляров","Выход в ткани"],["Окраина отёка","Сеть капилляров","Кислотный тоннель","Споровой карман","Клапанная галерея","Разрыв оболочки"],["Наружный барьер","Узлы некроза","Камера давления","Перешеек","Защитная оболочка","Подход к ядру","Ядро OMEGA"]];
 let shelf_profiles = [[[246,199,154,223,248],[240,185,126,180,238],[251,203,156,111,225],[220,161,205,149,232],[249,193,148,185,248],[230,179,128,171,226]],[[241,188,140,196,243],[217,167,123,185,238],[254,206,156,108,224],[227,181,137,116,249],[234,180,130,182,237],[250,200,149,99,235]],[[230,181,132,180,216],[244,192,144,105,227],[217,169,123,175,229],[247,196,147,193,244],[226,177,128,173,218],[246,197,148,103,236]]];
 function station_near(){
+if(roaming){
+return near_node() && !boss;
+}
 return expedition && checkpoint_id<stations.length && abs(px-stations[checkpoint_id])<75 && py>=249 && !boss;
 }
 function set_sector(){
@@ -259,6 +262,10 @@ springs = [];
 vents = [];
 caches = [];
 locks = [];
+if(roaming){
+land_world();
+return;
+}
 build_expedition();
 if(zone==0 && checkpoint_id==0){
 tell("A / D + пробел   •   ЛКМ / J удар   •   Q выстрел   •   B улучшения");
@@ -401,7 +408,7 @@ tone(920,0.18);
 function aim_vector(use_pointer){
 if(use_pointer && cursor_aim){
 let dx = mouse_x+camera_x-px;
-let dy = mouse_y-py+13;
+let dy = mouse_y+camera_y-py+13;
 if(dx*dx+dy*dy>16){
 let a = atan2(dy,dx);
 return [cos(a),sin(a)];
@@ -491,6 +498,9 @@ damage(false);
 for(let c of caches){
 if(c[2]==1 && in_slash(c[0]-px,c[1]-py+12,36,32,17) && swing>=11){
 c[2] = 0;
+if(roaming){
+depleted.push(c[3]);
+}
 cells += 4;
 energy = 100.0;
 tell("Тайник вскрыт • +4 молекулы");
@@ -520,7 +530,12 @@ else if(duration<=0 && abs(px-lock[0])<35){
 tell("Убери двух стражей или разбей верхнее реле");
 }
 }
+if(roaming){
+world_tick();
+}
+else{
 set_sector();
+}
 }
 function room_roll(slot, limit){
 let n = (run_seed+9733*(zone*11+room+1)+6197*(branch+1)+1499*slot)%65521;
@@ -669,9 +684,9 @@ ui_previous_ammo = ammo;
 function options(){
 if(mode=="menu"){
 if(saved.length>0){
-return ["Продолжить","Новая игра","Настройки","Атлас"];
+return ["Продолжить","Новая игра","Настройки","Атлас","Открытый мир"];
 }
-return ["Новая игра","Настройки","Атлас"];
+return ["Новая игра","Настройки","Атлас","Открытый мир"];
 }
 if(mode=="pause"){
 return ["Вернуться","Инвентарь","Карта","Настройки","Атлас","В главное меню"];
@@ -831,7 +846,12 @@ return;
 if(mode=="dead"){
 death += 1;
 if(death>28 && tap("ok")){
+if(roaming){
+enter_world();
+}
+else{
 resume_run();
+}
 }
 return;
 }
@@ -916,6 +936,9 @@ switch_to(prior);
 }
 save_preferences();
 }
+else if(item=="Открытый мир"){
+enter_world();
+}
 else if(item=="Новая игра" && saved.length>0){
 switch_to("confirm");
 }
@@ -979,6 +1002,10 @@ y = 243;
 foes.push({"k":k,"x":x,"y":y,"ox":x,"oy":y,"home":x,"base":y,"guard":0,"span":t[2]*0.5-11,"hp":life,"cool":75+room_roll(int(x)%13,31)*int(run_seed>0),"flash":0,"dir":1});
 }
 function checkpoint(){
+if(roaming){
+save_world();
+return;
+}
 saved = [zone,room,cells,lost,stamp,run_seed,branch];
 if(expedition){
 saved = [zone,0,cells,lost,stamp,run_seed,0,1,checkpoint_id,pulse_rank,sprint_rank];
@@ -1077,6 +1104,8 @@ checkpoint();
 }
 }
 function resume_run(){
+roaming = false;
+camera_y = 0.0;
 zone = saved[0];
 room = saved[1];
 cells = saved[2];
@@ -1110,6 +1139,10 @@ if(hp <= 0){
 mode = "dead";
 death = 0;
 lost += 1;
+if(roaming){
+save_world();
+return;
+}
 saved[3] = lost;
 saved[4] = stamp;
 persist(saved);
@@ -1275,6 +1308,9 @@ if(e.hp <= 0){
 if(e.k!=3){
 dissolving.push([e.x,e.y,e.k,0,e.x-px]);
 }
+if(roaming && e.k!=3){
+slain.push(e.uid);
+}
 foes.splice(i,1);
 collect();
 if(run_seed>0){
@@ -1337,7 +1373,7 @@ else if(abs(b[0]-px)<11 && abs(b[1]-py+12)<14 && burst <= 0){
 damage(false);
 shots.splice(i,1);
 }
-else if(abs(b[0]-px)>720 || b[0]<0 || (!expedition && b[0]>640) || b[1]<0 || b[1]>360){
+else if(abs(b[0]-px)>720 || b[0]<0 || (!expedition && b[0]>640) || b[1]<0 || abs(b[1]-py)>370){
 shots.splice(i,1);
 }
 }
@@ -1456,13 +1492,16 @@ lastx = clamp(px,t[0]+9,t[0]+t[2]-9);
 lasty = py;
 }
 }
-if(py>350){
+if(!roaming && py>350){
 damage(true);
 return;
 }
 for(let i of range(gems.length-1,-1,-1)){
 let g = gems[i];
 if(abs(px-g[0])<17 && abs(py-12-g[1])<24){
+if(roaming){
+depleted.push(g[2]);
+}
 gems.splice(i,1);
 collect();
 }
@@ -1490,6 +1529,11 @@ exit_room(0);
 }
 }
 function switch_to(s){
+if(s=="menu" && roaming){
+save_world();
+roaming = false;
+camera_y = 0.0;
+}
 mode = s;
 choice = 0;
 }
@@ -1610,6 +1654,12 @@ if(mode!="play" && (mode!="menu" || detail==0)){
 clock_fx = 75.0;
 }
 camera_x = 0.0;
+camera_y = 0.0;
+if(roaming && mode!="menu"){
+camera_x = max(0,int(draw_x)-290);
+camera_y = max(0,int(draw_y)-235);
+return;
+}
 if(expedition && mode!="menu"){
 camera_x = clamp(int(draw_x)-280.0,0.0,zone_length-640.0);
 }
@@ -1955,7 +2005,10 @@ function visible_x(x,margin){
 return !expedition || (x>=camera_x-margin && x<=camera_x+640+margin);
 }
 function draw_expedition_objects(){
-if(zone==2 && visible_x(arena_x,32)){
+if(roaming){
+world_art();
+}
+if(!roaming && zone==2 && visible_x(arena_x,32)){
 let seal = aqua;
 if(boss){
 seal = red;
@@ -2036,7 +2089,7 @@ disc(x,263,4+sin(clock_fx*0.08)*1.5,milk);
 label_at(x,245,"B  /  УЗЕЛ",aqua,11);
 }
 }
-if(!boss && visible_x(zone_length-30,44)){
+if(!roaming && !boss && visible_x(zone_length-30,44)){
 halo(zone_length-30,257,36,aqua);
 label_at(zone_length-30,258,">",milk,20);
 }
@@ -2079,7 +2132,7 @@ if(!cursor_aim || mode!="play" || !expedition){
 return;
 }
 let tx = mouse_x+camera_x;
-let ty = mouse_y;
+let ty = mouse_y+camera_y;
 let color = aqua;
 let radius = 11+max(0,pulse_cd)*0.28;
 for(let target of foes){
@@ -2119,6 +2172,9 @@ box(tx-8+i*2,ty+20,1,3,color);
 }
 }
 function world(){
+if(roaming){
+layer(1.0,-camera_y,1.0);
+}
 draw_offset = camera_x;
 for(let t of tiles){
 if(visible_x(t[0]+t[2]*0.5,t[2]*0.5+16)){
@@ -2218,6 +2274,9 @@ break;
 box(p[0]-p[2]*(1-blend),p[1]-p[3]*(1-blend),2,2,p[5]);
 }
 targeting();
+if(roaming){
+layer(1.0,0.0,1.0);
+}
 draw_offset = 0.0;
 }
 function plate(x,y,w,h,fill,edge){
@@ -2420,7 +2479,7 @@ box(x,y,7,8,ui_light);
 box(65,132,205,1,"357081");
 button_list();
 label_at(456,309,"C E L L   /   0 1",ui_tint,11);
-label_at(168,327,"↑  ↓    Выбор     •     Enter    Принять",ui_muted,10);
+label_at(168,345,"↑  ↓    Выбор     •     Enter    Принять",ui_muted,10);
 }
 function map_drawing(x,y,w,h,compact){
 let extent = 640.0;
@@ -2473,6 +2532,9 @@ mark(mx,my,6,ui_tint);
 disc(mx,my,3,ui_light);
 }
 function location_text(){
+if(roaming){
+return region_names[region];
+}
 if(expedition){
 return sector_names[zone][sector];
 }
@@ -2803,7 +2865,135 @@ return ids;
 function save_world(){
 if(!world_write([1,anchor,cells,lost,stamp,pulse_rank,sprint_rank,region,discovered,genes,depleted,slain])){
 tell("Ошибка записи мира");
-}}
+}
+}
+let ledges = [[[220,402,123],[355,339,114],[486,280,158],[612,216,85],[465,154,83],[814,399,216],[956,327,145],[1110,268,114]],[[238,398,80],[320,330,70],[230,268,110],[354,205,310],[714,402,102],[830,344,79],[936,288,86],[1030,229,145],[907,164,92]]];
+function enter_world(){
+let a = world_read();
+if(a.length!=12 || a[0]!=1 || a[1]<0 || a[1]>=coords.length){
+a = [1,0,0,0,0,0,0,0,[0],[],[],[]];
+}
+roaming = true;
+expedition = true;
+run_seed = 3141;
+zone = 0;
+checkpoint_id = 0;
+anchor = a[1];
+cells = a[2];
+lost = a[3];
+stamp = a[4];
+pulse_rank = clamp(a[5],0,2);
+sprint_rank = clamp(a[6],0,2);
+discovered = a[8];
+genes = a[9];
+depleted = a[10];
+slain = a[11];
+start_expedition();
+}
+function land_world(){
+region = anchor;
+stations = [];
+px = wx(region)+130.0;
+py = wy(region)+462.0;
+lastx = px;
+lasty = py;
+prev_x = px;
+prev_y = py;
+active_chunks = [];
+zone_length = 0;
+for(let i of range(coords.length)){
+zone_length = max(zone_length,wx(i)+chunk_w);
+}
+stream_chunks();
+interpolate_frame(1);
+tell(region_names[region]+"   •   M карта   •   B улучшения");
+save_world();
+}
+function near_node(){
+return abs(px-wx(region)-130)<56 && abs(py-wy(region)-462)<24;
+}
+function stream_chunks(){
+let ids = nearby_chunks(px,py);
+if(str(ids)==str(active_chunks)){
+return;
+}
+active_chunks = ids;
+let prev_foes = foes;
+foes = [];
+tiles = [];
+gems = [];
+springs = [];
+caches = [];
+vents = [];
+for(let i of ids){
+let x = wx(i);
+let y = wy(i);
+for(let k of range(4)){
+tiles.push([x+k*320,y+462,320]);
+}
+for(let j of range(ledges[i].length)){
+let p = ledges[i][j];
+let t = [x+p[0],y+p[1],p[2]];
+tiles.push(t);
+let uid = i*100+j;
+if(j%2==0 && depleted.indexOf(uid)<0){
+gems.push([t[0]+p[2]*0.5,t[1]-23,uid]);
+}
+if(j==4 && depleted.indexOf(uid+50)<0){
+caches.push([t[0]+22,t[1]-15,1,uid+50]);
+}
+if(j%3==1 && slain.indexOf(uid)<0){
+let exists = false;
+for(let e of prev_foes){
+if(e.k!=3 && e.uid==uid){
+foes.push(e);
+exists = true;
+}
+}
+if(!exists){
+spawn((i+int(j/3))%3,t);
+foes[foes.length-1].uid = uid;
+}
+}
+}
+if(slain.indexOf(i*100+80)<0){
+spawn(i%3,[x+600,y+462,132]);
+foes[foes.length-1].uid = i*100+80;
+}
+}
+for(let e of prev_foes){
+if(e.k==3){
+foes.push(e);
+}
+}
+}
+function world_tick(){
+let next = region_at(px,py);
+if(next>=0 && next!=region){
+region = next;
+tell(region_names[region]);
+}
+if(near_node() && anchor!=region){
+anchor = region;
+if(discovered.indexOf(region)<0){
+discovered.push(region);
+}
+hp = 7;
+save_world();
+tell("Узел синхронизирован • M карта");
+}
+stream_chunks();
+}
+function world_art(){
+for(let i of active_chunks){
+let x = wx(i)+130;
+let y = wy(i)+462;
+if(visible_x(x,140)){
+halo(x,y-30,45,aqua);
+disc(x,y-29,15,"126376");
+disc(x,y-29,8+sin(clock_fx*0.09)*2,aqua);
+label_at(x,y-57,"УЗЕЛ   /   B",milk,11);
+}}}
 function checks(){let tests=[];function check(flag,name){if(!flag)throw Error(name);tests.push(name)}
 pressed={ok:1};update_game();check(mode==='play'&&saved.length===7,'start')
 pressed={esc:1};update_game();check(mode==='pause','pause')

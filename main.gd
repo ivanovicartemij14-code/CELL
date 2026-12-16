@@ -747,6 +747,8 @@ var sector_names = [["Капсула","Ниши костного мозга","М
 var shelf_profiles = [[[246,199,154,223,248],[240,185,126,180,238],[251,203,156,111,225],[220,161,205,149,232],[249,193,148,185,248],[230,179,128,171,226]],[[241,188,140,196,243],[217,167,123,185,238],[254,206,156,108,224],[227,181,137,116,249],[234,180,130,182,237],[250,200,149,99,235]],[[230,181,132,180,216],[244,192,144,105,227],[217,169,123,175,229],[247,196,147,193,244],[226,177,128,173,218],[246,197,148,103,236]]]
 
 func station_near():
+    if roaming:
+        return near_node() and not boss
     return expedition and checkpoint_id<stations.size() and abs(px-stations[checkpoint_id])<75 and py>=249 and not boss
 
 func set_sector():
@@ -834,6 +836,9 @@ func start_expedition():
     vents = []
     caches = []
     locks = []
+    if roaming:
+        land_world()
+        return
     build_expedition()
     if zone==0 and checkpoint_id==0:
         tell("A / D + пробел   •   ЛКМ / J удар   •   Q выстрел   •   B улучшения")
@@ -945,7 +950,7 @@ func buy_upgrade():
 func aim_vector(use_pointer):
     if use_pointer and cursor_aim:
         var dx = mouse_x+camera_x-px
-        var dy = mouse_y-py+13
+        var dy = mouse_y+camera_y-py+13
         if dx*dx+dy*dy>16:
             var a = atan2(dy,dx)
             return [cos(a),sin(a)]
@@ -1019,6 +1024,8 @@ func expedition_objects():
     for c in caches:
         if c[2]==1 and in_slash(c[0]-px,c[1]-py+12,36,32,17) and swing>=11:
             c[2] = 0
+            if roaming:
+                depleted.append(c[3])
             cells += 4
             energy = 100.0
             tell("Тайник вскрыт • +4 молекулы")
@@ -1040,7 +1047,10 @@ func expedition_objects():
             tone(975,0.17)
         elif duration<=0 and abs(px-lock[0])<35:
             tell("Убери двух стражей или разбей верхнее реле")
-    set_sector()
+    if roaming:
+        world_tick()
+    else:
+        set_sector()
 
 func room_roll(slot, limit):
     var n = (run_seed+9733*(zone*11+room+1)+6197*(branch+1)+1499*slot)%65521
@@ -1174,8 +1184,8 @@ func ui_tick(dt):
 func options():
     if mode=="menu":
         if saved.size()>0:
-            return ["Продолжить","Новая игра","Настройки","Атлас"]
-        return ["Новая игра","Настройки","Атлас"]
+            return ["Продолжить","Новая игра","Настройки","Атлас","Открытый мир"]
+        return ["Новая игра","Настройки","Атлас","Открытый мир"]
     if mode=="pause":
         return ["Вернуться","Инвентарь","Карта","Настройки","Атлас","В главное меню"]
     if mode=="settings":
@@ -1291,7 +1301,10 @@ func panel_input():
     if mode=="dead":
         death += 1
         if death>28 and tap("ok"):
-            resume_run()
+            if roaming:
+                enter_world()
+            else:
+                resume_run()
         return
     if mode=="complete":
         if tap("ok"):
@@ -1350,6 +1363,8 @@ func panel_input():
         else:
             switch_to(prior)
         save_preferences()
+    elif item=="Открытый мир":
+        enter_world()
     elif item=="Новая игра" and saved.size()>0:
         switch_to("confirm")
     elif item=="Новая игра" or item=="Начать заново":
@@ -1398,6 +1413,9 @@ func spawn(k,t):
     foes.append({"k":k,"x":x,"y":y,"ox":x,"oy":y,"home":x,"base":y,"guard":0,"span":t[2]*0.5-11,"hp":life,"cool":75+room_roll(int(x)%13,31)*int(run_seed>0),"flash":0,"dir":1})
 
 func checkpoint():
+    if roaming:
+        save_world()
+        return
     saved = [zone,room,cells,lost,stamp,run_seed,branch]
     if expedition:
         saved = [zone,0,cells,lost,stamp,run_seed,0,1,checkpoint_id,pulse_rank,sprint_rank]
@@ -1477,6 +1495,8 @@ func enter_room():
         checkpoint()
 
 func resume_run():
+    roaming = false
+    camera_y = 0.0
     zone = saved[0]
     room = saved[1]
     cells = saved[2]
@@ -1508,6 +1528,9 @@ func damage(fall):
             mode = "dead"
             death = 0
             lost += 1
+            if roaming:
+                save_world()
+                return
             saved[3] = lost
             saved[4] = stamp
             persist(saved)
@@ -1638,6 +1661,8 @@ func combat():
         if e.hp <= 0:
             if e.k!=3:
                 dissolving.append([e.x,e.y,e.k,0,e.x-px])
+            if roaming and e.k!=3:
+                slain.append(e.uid)
             foes.remove_at(i)
             collect()
             if run_seed>0:
@@ -1685,7 +1710,7 @@ func combat():
         elif abs(b[0]-px)<11 and abs(b[1]-py+12)<14 and burst <= 0:
             damage(false)
             shots.remove_at(i)
-        elif abs(b[0]-px)>720 or b[0]<0 or (not expedition and b[0]>640) or b[1]<0 or b[1]>360:
+        elif abs(b[0]-px)>720 or b[0]<0 or (not expedition and b[0]>640) or b[1]<0 or abs(b[1]-py)>370:
             shots.remove_at(i)
 
 func play():
@@ -1777,12 +1802,14 @@ func play():
             ground = true
             lastx = clamp(px,t[0]+9,t[0]+t[2]-9)
             lasty = py
-    if py>350:
+    if not roaming and py>350:
         damage(true)
         return
     for i in range(gems.size()-1,-1,-1):
         var g = gems[i]
         if abs(px-g[0])<17 and abs(py-12-g[1])<24:
+            if roaming:
+                depleted.append(g[2])
             gems.remove_at(i)
             collect()
     if expedition:
@@ -1801,6 +1828,10 @@ func play():
             exit_room(0)
 
 func switch_to(s):
+    if s=="menu" and roaming:
+        save_world()
+        roaming = false
+        camera_y = 0.0
     mode = s
     choice = 0
 
@@ -1900,6 +1931,11 @@ func interpolate_frame(fraction):
     if mode!="play" and (mode!="menu" or detail==0):
         clock_fx = 75.0
     camera_x = 0.0
+    camera_y = 0.0
+    if roaming and mode!="menu":
+        camera_x = max(0,int(draw_x)-290)
+        camera_y = max(0,int(draw_y)-235)
+        return
     if expedition and mode!="menu":
         camera_x = clamp(int(draw_x)-280.0,0.0,zone_length-640.0)
 
@@ -2181,7 +2217,9 @@ func visible_x(x,margin):
     return not expedition or (x>=camera_x-margin and x<=camera_x+640+margin)
 
 func draw_expedition_objects():
-    if zone==2 and visible_x(arena_x,32):
+    if roaming:
+        world_art()
+    if not roaming and zone==2 and visible_x(arena_x,32):
         var seal = aqua
         if boss:
             seal = red
@@ -2244,7 +2282,7 @@ func draw_expedition_objects():
             disc(x,263,9,"1f8294")
             disc(x,263,4+sin(clock_fx*0.08)*1.5,milk)
             label_at(x,245,"B  /  УЗЕЛ",aqua,11)
-    if not boss and visible_x(zone_length-30,44):
+    if not roaming and not boss and visible_x(zone_length-30,44):
         halo(zone_length-30,257,36,aqua)
         label_at(zone_length-30,258,">",milk,20)
     for p in pulse_shots:
@@ -2279,7 +2317,7 @@ func targeting():
     if not cursor_aim or mode!="play" or not expedition:
         return
     var tx = mouse_x+camera_x
-    var ty = mouse_y
+    var ty = mouse_y+camera_y
     var color = aqua
     var radius = 11+max(0,pulse_cd)*0.28
     for target in foes:
@@ -2310,6 +2348,8 @@ func targeting():
         box(tx-8+i*2,ty+20,1,3,color)
 
 func world():
+    if roaming:
+        layer(1.0,-camera_y,1.0)
     draw_offset = camera_x
     for t in tiles:
         if visible_x(t[0]+t[2]*0.5,t[2]*0.5+16):
@@ -2381,6 +2421,8 @@ func world():
             break
         box(p[0]-p[2]*(1-blend),p[1]-p[3]*(1-blend),2,2,p[5])
     targeting()
+    if roaming:
+        layer(1.0,0.0,1.0)
     draw_offset = 0.0
 
 func plate(x,y,w,h,fill,edge):
@@ -2544,7 +2586,7 @@ func title_scene():
     box(65,132,205,1,"357081")
     button_list()
     label_at(456,309,"C E L L   /   0 1",ui_tint,11)
-    label_at(168,327,"↑  ↓    Выбор     •     Enter    Принять",ui_muted,10)
+    label_at(168,345,"↑  ↓    Выбор     •     Enter    Принять",ui_muted,10)
 
 func map_drawing(x,y,w,h,compact):
     var extent = 640.0
@@ -2583,6 +2625,8 @@ func map_drawing(x,y,w,h,compact):
     disc(mx,my,3,ui_light)
 
 func location_text():
+    if roaming:
+        return region_names[region]
     if expedition:
         return sector_names[zone][sector]
     return level_names[zone]+"   "+str(room+1)+" / "+str(routes[zone].size())
@@ -2858,3 +2902,113 @@ func nearby_chunks(x,y):
 func save_world():
     if not world_write([1,anchor,cells,lost,stamp,pulse_rank,sprint_rank,region,discovered,genes,depleted,slain]):
         tell("Ошибка записи мира")
+
+var ledges = [[[220,402,123],[355,339,114],[486,280,158],[612,216,85],[465,154,83],[814,399,216],[956,327,145],[1110,268,114]],[[238,398,80],[320,330,70],[230,268,110],[354,205,310],[714,402,102],[830,344,79],[936,288,86],[1030,229,145],[907,164,92]]]
+
+func enter_world():
+    var a = world_read()
+    if a.size()!=12 or a[0]!=1 or a[1]<0 or a[1]>=coords.size():
+        a = [1,0,0,0,0,0,0,0,[0],[],[],[]]
+    roaming = true
+    expedition = true
+    run_seed = 3141
+    zone = 0
+    checkpoint_id = 0
+    anchor = a[1]
+    cells = a[2]
+    lost = a[3]
+    stamp = a[4]
+    pulse_rank = clamp(a[5],0,2)
+    sprint_rank = clamp(a[6],0,2)
+    discovered = a[8]
+    genes = a[9]
+    depleted = a[10]
+    slain = a[11]
+    start_expedition()
+
+func land_world():
+    region = anchor
+    stations = []
+    px = wx(region)+130.0
+    py = wy(region)+462.0
+    lastx = px
+    lasty = py
+    prev_x = px
+    prev_y = py
+    active_chunks = []
+    zone_length = 0
+    for i in range(coords.size()):
+        zone_length = max(zone_length,wx(i)+chunk_w)
+    stream_chunks()
+    interpolate_frame(1)
+    tell(region_names[region]+"   •   M карта   •   B улучшения")
+    save_world()
+
+func near_node():
+    return abs(px-wx(region)-130)<56 and abs(py-wy(region)-462)<24
+
+func stream_chunks():
+    var ids = nearby_chunks(px,py)
+    if str(ids)==str(active_chunks):
+        return
+    active_chunks = ids
+    var prev_foes = foes
+    foes = []
+    tiles = []
+    gems = []
+    springs = []
+    caches = []
+    vents = []
+    for i in ids:
+        var x = wx(i)
+        var y = wy(i)
+        for k in range(4):
+            tiles.append([x+k*320,y+462,320])
+        for j in range(ledges[i].size()):
+            var p = ledges[i][j]
+            var t = [x+p[0],y+p[1],p[2]]
+            tiles.append(t)
+            var uid = i*100+j
+            if j%2==0 and depleted.find(uid)<0:
+                gems.append([t[0]+p[2]*0.5,t[1]-23,uid])
+            if j==4 and depleted.find(uid+50)<0:
+                caches.append([t[0]+22,t[1]-15,1,uid+50])
+            if j%3==1 and slain.find(uid)<0:
+                var exists = false
+                for e in prev_foes:
+                    if e.k!=3 and e.uid==uid:
+                        foes.append(e)
+                        exists = true
+                if not exists:
+                    spawn((i+int(j/3))%3,t)
+                    foes[foes.size()-1].uid = uid
+        if slain.find(i*100+80)<0:
+            spawn(i%3,[x+600,y+462,132])
+            foes[foes.size()-1].uid = i*100+80
+    for e in prev_foes:
+        if e.k==3:
+            foes.append(e)
+
+func world_tick():
+    var next = region_at(px,py)
+    if next>=0 and next!=region:
+        region = next
+        tell(region_names[region])
+    if near_node() and anchor!=region:
+        anchor = region
+        if discovered.find(region)<0:
+            discovered.append(region)
+        hp = 7
+        save_world()
+        tell("Узел синхронизирован • M карта")
+    stream_chunks()
+
+func world_art():
+    for i in active_chunks:
+        var x = wx(i)+130
+        var y = wy(i)+462
+        if visible_x(x,140):
+            halo(x,y-30,45,aqua)
+            disc(x,y-29,15,"126376")
+            disc(x,y-29,8+sin(clock_fx*0.09)*2,aqua)
+            label_at(x,y-57,"УЗЕЛ   /   B",milk,11)
