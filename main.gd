@@ -2084,12 +2084,15 @@ func world():
         clip_y = camera_y
         layer(1.0,-camera_y,1.0)
     draw_offset = camera_x
+    corridor_art()
     structure_art()
     for t in tiles:
         if t[1]>camera_y-60 and t[1]<camera_y+380 and visible_x(t[0]+t[2]*0.5,t[2]*0.5+16):
             var previous_zone = zone
             if t.size()>3:
                 zone = t[3]
+            if quality>0:
+                platform_depth(t)
             cached_tissue(t)
             zone = previous_zone
     draw_expedition_objects()
@@ -2139,6 +2142,8 @@ func world():
         if not particles_enabled:
             break
         box(p[0]-p[2]*(1-blend),p[1]-p[3]*(1-blend),2,2,p[5])
+    if quality>0:
+        foreground()
     targeting()
     clip_y = 0.0
     if roaming:
@@ -3223,7 +3228,27 @@ func structure_art():
     for p in solids:
         if p[1]+p[3]<camera_y-15 or p[1]>camera_y+380 or not visible_x(p[0]+p[2]*0.5,p[2]*0.5+22):
             continue
-        box(p[0],p[1],p[2],p[3],"0e1828")
+        var x = p[0]
+        var y = p[1]
+        var w = p[2]
+        var h = p[3]
+        var c = hues[p[4]]
+        if shadows_enabled:
+            box(x+13,y+11,w,h,"0106159b")
+        for d in range(12,0,-2):
+            box(x+d,y+d*0.68,w,h,"193040")
+        box(x,y,w,h,"0a101e")
+        box(x+3,y+3,w-6,h-6,"132335")
+        box(x+w-4,y+2,3,h-3,c+"45")
+        if quality>0:
+            for n in range(5,w-8,34):
+                box(x+n,y+5,min(w-n-4,31),h-10,"091325")
+                box(x+n,y+5,min(w-n-4,31),2,c+"35")
+                box(x+n+2,y+h-10,3,3,c+"98")
+            for n in range(18,h-10,42):
+                box(x,y+n,w,4,"050f1e")
+                box(x,y+n+4,w,1,c+"3a")
+        box(x+3,y+2,w-5,1,c+"99")
         box(p[0],p[1]+p[3]-3,p[2],3,hues[p[4]])
 
 var camera_prev = 0.0
@@ -3261,3 +3286,84 @@ func soundscape(i,gain):
     tone(bass,0.64,gain*0.62)
     if int(tick/36)%3==i%3:
         tone(bass*(4+i%4),0.17,gain*0.32)
+
+func platform_depth(t):
+    var x = t[0]
+    var y = t[1]
+    var w = t[2]
+    var c = ["ff9979","62e3ed","ff7084"][zone]
+    if shadows_enabled:
+        box(x+14,y+11,w,20,"0309188b")
+    for d in range(10,0,-2):
+        box(x+d,y-5-d*0.54,w,3,"244251")
+    box(x+10,y-11,w,1,c+"84")
+    for n in range(9,w,36):
+        box(x+n,y-9,3,5,c+"57")
+    if w>=300:
+        box(x,y+21,w+1,64,"060d1b")
+        box(x,y+24,w,1,c+"4c")
+
+func corridor_art():
+    if vault:
+        return
+    for i in active_chunks:
+        var c = hues[i]
+        var y = wy(i)+462
+        if y<camera_y-80 or y>camera_y+670:
+            continue
+        var x = wx(i)
+        if visible_x(x,115):
+            for d in range(3):
+                var rim = 60-d*12
+                var top = y-123+d*8
+                for side in [-1,1]:
+                    box(x+rim*side,top,9,y-top,"0a1526")
+                    box(x+rim*side,top,2,y-top,c+"87")
+                box(x-rim,top,2*rim,8,"0d1e2b")
+                box(x-rim,top+7,2*rim,1,c)
+            label_at(x,y-65,map_titles[i],milk,10)
+        if quality==0:
+            continue
+        for n in range(5):
+            var bx = x+232+n*225
+            if not visible_x(bx,145):
+                continue
+            var by = y-215+(i*19+n*71)%98
+            box(bx-82,by-91,168,175,"050c19a0")
+            for k in range(4):
+                var inset = k*8
+                box(bx-80+inset,by-88+inset,160-inset*2,167-inset*2,"081528")
+                box(bx-80+inset,by-88+inset,160-inset*2,3,c+"4a")
+                box(bx-80+inset,by-88+inset,3,167-inset*2,c+"30")
+            for side in [-1,1]:
+                box(bx+side*37,by-57,4,103,c+"60")
+            if i==1 or i==6:
+                disc(bx,by,24,c+"38")
+                disc(bx,by+sin(clock_fx*0.04+n)*8,13,c+"99")
+            else:
+                for k in range(8):
+                    box(bx-26,by-36+k*9,55,3,c+"38")
+            var wire = []
+            for k in range(9):
+                wire.append(point(bx-camera_x-93+k*24,by-106+sin(k*0.3927)*(24+sin(clock_fx*0.026+n)*4)))
+            ribbon(wire,5,"071120")
+            ribbon(wire,1,c+"80")
+            for k in range(2):
+                box(bx-92,by+84+k*11,191,9,"061121")
+                box(bx-92,by+85+k*11,191,2,c+"49")
+                box(bx+41,by+83+k*11,6,11,"374855")
+
+func foreground():
+    for k in range(4):
+        var x = camera_x+k*247-int(camera_x*1.24)%247
+        if abs(x-draw_x)<75 or x>camera_x+640:
+            continue
+        var y = camera_y+329+sin(k*2+clock_fx*0.014)*5
+        box(x,y,33,45,"040a17ca")
+        box(x+3,y+2,24,3,"2b435a")
+        for d in range(5):
+            box(x+4,y+8+d*5,25,2,"1e2d43")
+        if quality>=2:
+            disc(x+37,y+16,27,"030717b3")
+            disc(x+37,y+16,20,"10182b")
+            disc(x+37,y+16,15,"040915")
