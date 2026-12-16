@@ -189,6 +189,7 @@ func cached_tissue(t):
 
 func _ready():
     prepare_circle()
+    build_type()
     init_fx()
     testing = "--verify" in OS.get_cmdline_user_args()
     if testing:
@@ -421,8 +422,42 @@ func disc(x,y,r,c):
         return
     draw_texture_rect(circle_stamp,Rect2(sx-radius,floor(y)-radius,2*radius,2*radius),false,ink_color(c))
 
+const PIXEL = preload("res://CellPixel.gd")
+var type_texture: ImageTexture
+var glyphs = {}
+
+func build_type():
+    texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+    var image = Image.create(192,60,false,Image.FORMAT_RGBA8)
+    var index = 0
+    for ch in PIXEL.ROWS:
+        var gx = (index%32)*6
+        var gy = int(index/32)*10
+        var rows = PIXEL.ROWS[ch]
+        glyphs[ch] = Rect2(gx,gy,5,9)
+        for row in range(rows.size()):
+            for col in range(5):
+                if rows[row] & (16>>col):
+                    image.set_pixel(gx+col,gy+row,Color.WHITE)
+        index += 1
+    type_texture = ImageTexture.create_from_image(image)
+    if testing:
+        for ch in "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя":
+            assert(glyphs.has(ch))
+        print("CELL_TYPE_OK 66")
+
 func label_at(x,y,s,c,n):
-    draw_string(ThemeDB.fallback_font,Vector2(x-draw_offset-320,y),s,HORIZONTAL_ALIGNMENT_CENTER,640,n,ink_color(c))
+    if y<clip_y-12 or y>clip_y+388:
+        return
+    var sz = 2 if n>=16 and s.length()<=36 else 1
+    var len_text = s.length()
+    var xx = roundi(x-draw_offset-len_text*3*sz)
+    var yy = roundi(y-7*sz+(n-7*sz)*0.25)
+    var color = ink_color(c)
+    for ch in s:
+        if ch!=" " and xx>=-12 and xx<640:
+            draw_texture_rect_region(type_texture,Rect2(xx,yy,5*sz,9*sz),glyphs.get(ch,glyphs["?"]),color)
+        xx += 6*sz
 
 func _physics_process(_dt):
     if not testing:

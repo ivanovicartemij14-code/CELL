@@ -1,7 +1,7 @@
 name: CELL Windows x64
 on:
   push:
-    branches: [main, master, cell-demo, architecture-2]
+    branches: [main, master, cell-demo]
     tags: ['v*']
   workflow_dispatch:
 permissions:
@@ -32,6 +32,7 @@ jobs:
           node tests/browser.js
           godot --headless --import 2>&1 | tee /tmp/import.log
           godot --headless --quit-after 12 -- --verify 2>&1 | tee /tmp/test.log
+          grep -q CELL_TYPE_OK /tmp/test.log
           grep -q CELL_TEST_OK /tmp/test.log
           if grep -E 'SCRIPT ERROR|ERROR:' /tmp/{import,test}.log; then exit 1; fi
           godot --headless --quit-after 8 2>&1 | tee /tmp/menu.log
@@ -93,7 +94,7 @@ jobs:
           test -s build/CELL.exe
           test ! -f build/CELL.pck
           file build/CELL.exe | grep -E 'PE32\+.*x86-64'
-          cp README.md PERFORMANCE.md build/
+          cp README.md PERFORMANCE.md CellPixel.gd CELL-FONT-LICENSE.txt build/
           curl -fsSL --retry 3 https://raw.githubusercontent.com/godotengine/godot/4.4.1-stable/LICENSE.txt -o build/GODOT-LICENSE.txt
           curl -fsSL --retry 3 https://raw.githubusercontent.com/godotengine/godot/4.4.1-stable/COPYRIGHT.txt -o build/GODOT-COPYRIGHT.txt
           zip -j CELL-Windows-x64.zip build/*

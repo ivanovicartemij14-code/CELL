@@ -1,0 +1,5 @@
+CELL Pixel 5x9 • original bitmap typeface for CELL (2026).
+Permission is granted to anyone, free of charge, to use, modify, embed,
+copy, sell and redistribute the font, including modified versions,
+for any purpose. The font is provided as is, without warranty.
+CellPixel.gd stores glyphs as rows of 5 bits, most significant bit at left.
