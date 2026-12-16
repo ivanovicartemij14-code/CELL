@@ -1,7 +1,7 @@
 name: CELL Windows x64
 on:
   push:
-    branches: [main, master, cell-demo, world-overhaul]
+    branches: [main, master, cell-demo]
     tags: ['v*']
   workflow_dispatch:
 permissions:
@@ -142,6 +142,6 @@ jobs:
       - run: |
           tag="$GITHUB_REF_NAME"
           if [[ "$GITHUB_REF_TYPE" == branch ]]; then tag="v0.4.$GITHUB_RUN_NUMBER"; fi
-          gh release create "$tag" CELL-Windows-x64.zip CELL-Screenshots.zip screenshots/CELL-UI.png screenshots/15-Aim.png screenshots/16-Green.png CELL-World.zip screenshots/World-map.png screenshots/World-5.png --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CELL $tag" --notes "Windows x64 • Распакуйте архив и запустите CELL.exe."
+          gh release create "$tag" CELL-Windows-x64.zip CELL-Screenshots.zip screenshots/CELL-UI.png screenshots/15-Aim.png screenshots/16-Green.png CELL-World.zip screenshots/World-map.png screenshots/World-5.png --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CELL $tag" --notes "Windows x64 • Распакуйте CELL-Windows-x64.zip и запустите CELL.exe. Выберите «Открытый мир». M — карта, S и W — шахты, E — заряд."
         env:
           GH_TOKEN: ${{ github.token }}
