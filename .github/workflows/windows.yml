@@ -1,0 +1,90 @@
+name: CELL Windows x64
+on:
+  push:
+    branches: [main, master, cell-demo]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.4.1 and Windows templates
+        run: |
+          set -euo pipefail
+          base=https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 "$base/Godot_v4.4.1-stable_linux.x86_64.zip" -o editor.zip
+          unzip -q editor.zip
+          mv Godot_v4.4.1-stable_linux.x86_64 godot
+          chmod +x godot
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          curl -fsSL --retry 3 "$base/Godot_v4.4.1-stable_export_templates.tpz" -o tpl.zip
+          dest="$HOME/.local/share/godot/export_templates/4.4.1.stable"
+          mkdir -p "$dest"
+          unzip -qj tpl.zip 'templates/windows_release_x86_64.exe' 'templates/windows_debug_x86_64.exe' -d "$dest"
+      - name: Import and test
+        run: |
+          set -euo pipefail
+          node tests/browser.js
+          godot --headless --import 2>&1 | tee /tmp/import.log
+          godot --headless --quit-after 12 -- --verify 2>&1 | tee /tmp/test.log
+          grep -q "CELL_ROUTE 30 rooms" /tmp/test.log
+          grep -q CELL_TEST_OK /tmp/test.log
+          if grep -E 'SCRIPT ERROR|ERROR:' /tmp/{import,test}.log; then exit 1; fi
+          godot --headless --quit-after 8 2>&1 | tee /tmp/menu.log
+          if grep -E 'SCRIPT ERROR|ERROR:' /tmp/menu.log; then exit 1; fi
+      - name: Export and package
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          godot --headless --export-release "Windows Desktop" "$PWD/build/CELL.exe"
+          test -s build/CELL.exe
+          test ! -f build/CELL.pck
+          file build/CELL.exe | grep -E 'PE32\+.*x86-64'
+          cp README.md build/
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/godotengine/godot/4.4.1-stable/LICENSE.txt -o build/GODOT-LICENSE.txt
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/godotengine/godot/4.4.1-stable/COPYRIGHT.txt -o build/GODOT-COPYRIGHT.txt
+          zip -j CELL-Windows-x64.zip build/*
+          unzip -t CELL-Windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CELL-Windows-x64
+          path: CELL-Windows-x64.zip
+          if-no-files-found: error
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: CELL-Windows-x64
+      - name: Launch exported executable
+        shell: pwsh
+        run: |
+          Expand-Archive CELL-Windows-x64.zip game
+          $p = Start-Process .\game\CELL.exe -ArgumentList '--headless --quit-after 30 --log-file smoke.log' -PassThru
+          if (!$p.WaitForExit(45000)) { $p.Kill(); throw "Timeout" }
+          if ($p.ExitCode -ne 0) { throw "Launch failed" }
+          Get-Content smoke.log
+          if (Select-String -Path smoke.log -Pattern 'SCRIPT ERROR|ERROR:') { throw "Runtime errors" }
+  release:
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: CELL-Windows-x64
+      - run: |
+          tag="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then tag="v0.1.$GITHUB_RUN_NUMBER"; fi
+          gh release create "$tag" CELL-Windows-x64.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CELL $tag" --notes "Windows x64 • Распакуйте архив и запустите CELL.exe."
+        env:
+          GH_TOKEN: ${{ github.token }}
